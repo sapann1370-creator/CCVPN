@@ -41,7 +41,6 @@ object ConfigCollector {
                     val key = "${item.protocol}|${item.host.lowercase(Locale.ROOT)}|${item.port}|${item.id}"
                     if (!found.containsKey(key)) found[key] = item
                 }
-                connection.disconnect()
             } catch (_: Exception) {
                 // Keep processing the remaining public feeds if one source is unavailable.
             }
@@ -54,7 +53,7 @@ object ConfigCollector {
         if (compact.length < 80) return value
         return try {
             val decoded = Base64.decode(compact, Base64.DEFAULT).toString(Charsets.UTF_8)
-            if (decoded.contains("://") && decoded.count { it == '\\n' } > 0) decoded else value
+            if (decoded.contains("://") && decoded.count { it == '\n' } > 0) decoded else value
         } catch (_: Exception) {
             value
         }
