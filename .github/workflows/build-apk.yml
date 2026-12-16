@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'CCVPN_phase1_source.zip'
+      - 'source/CCVPN_phase1/**'
       - '.github/workflows/build-apk.yml'
 
 jobs:
@@ -44,10 +45,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          unzip -q CCVPN_phase1_source.zip -d source
-          PROJECT_DIR=$(find source -name settings.gradle.kts -print -quit | xargs dirname)
-          if [ -z "$PROJECT_DIR" ]; then
-            echo 'settings.gradle.kts not found in ZIP'
+          if [ -f source/CCVPN_phase1/android/settings.gradle.kts ]; then
+            PROJECT_DIR="source/CCVPN_phase1/android"
+          else
+            unzip -q CCVPN_phase1_source.zip -d source
+            PROJECT_DIR=$(find source -name settings.gradle.kts -print -quit | xargs dirname)
+          fi
+          if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
+            echo 'Android settings.gradle.kts not found'
             exit 1
           fi
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
