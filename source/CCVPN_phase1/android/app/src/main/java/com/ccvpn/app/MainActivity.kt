@@ -97,8 +97,8 @@ fun CcVpnApp() {
                         }
                     }
                 }
-                1 -> CountriesScreen(padding)
-                2 -> TopScreen(padding)
+                1 -> CountriesScreen(padding, configs)
+                2 -> TopScreen(padding, configs)
                 else -> SettingsScreen(padding)
             }
         }
@@ -222,24 +222,36 @@ private fun MetricCard(title: String, value: String, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun CountriesScreen(padding: PaddingValues) {
-    val countries = listOf("🇩🇪" to "آلمان", "🇳🇱" to "هلند", "🇫🇮" to "فنلاند", "🇺🇸" to "آمریکا", "🇫🇷" to "فرانسه", "🇬🇧" to "انگلستان")
+private fun CountriesScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
+    val countries = configs.mapNotNull { it.countryCode }
+        .filter { it.matches(Regex("[A-Z]{2}")) }
+        .groupingBy { it }
+        .eachCount()
+        .toList()
+        .sortedByDescending { it.second }
+
     Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
         Text("کشورها و سرورها", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text("فهرست کشورها؛ سرور فعال هنوز دریافت نشده است", color = Muted, fontSize = 12.sp)
+        Text("کشورهای استخراج‌شده از برچسب کانفیگ‌ها؛ هنوز با موقعیت IP تأیید نشده‌اند.", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(16.dp))
-        countries.forEach { (flag, name) ->
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                colors = CardDefaults.cardColors(containerColor = Panel)
-            ) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(flag, fontSize = 25.sp)
-                    Spacer(Modifier.width(12.dp))
-                    Text(name, color = Color.White, fontWeight = FontWeight.Medium)
-                    Spacer(Modifier.weight(1f))
-                    Text("۰ سرور", color = Muted, fontSize = 12.sp)
-                    Icon(Icons.Default.ChevronLeft, null, tint = Muted)
+        if (countries.isEmpty()) {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Text(
+                    "هنوز کد کشور قابل تشخیصی در کانفیگ‌های دریافت‌شده وجود ندارد. تشخیص جغرافیایی واقعی در مرحله بعد اضافه می‌شود.",
+                    color = Muted, modifier = Modifier.padding(18.dp)
+                )
+            }
+        } else {
+            countries.forEach { (code, count) ->
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                    colors = CardDefaults.cardColors(containerColor = Panel)
+                ) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(code, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Spacer(Modifier.weight(1f))
+                        Text("$count کانفیگ", color = Muted, fontSize = 12.sp)
+                    }
                 }
             }
         }
@@ -247,13 +259,19 @@ private fun CountriesScreen(padding: PaddingValues) {
 }
 
 @Composable
-private fun TopScreen(padding: PaddingValues) {
+private fun TopScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
     Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
         Text("۱۰۰ سرور برتر", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(12.dp))
+        Text("دریافت‌شده: ${configs.size} کانفیگ", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(12.dp))
         Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
             Text(
-                "هنوز کانفیگ واقعی جمع‌آوری و آزمایش نشده است. پس از فعال شدن منابع، سرورها بر اساس کیفیت اتصال رتبه‌بندی می‌شوند.",
+                if (configs.isEmpty()) {
+                    "هنوز کانفیگی دریافت نشده است."
+                } else {
+                    "کانفیگ‌ها دریافت شده‌اند، اما تا زمان تست واقعی اتصال، پایداری و سرعت، رتبه‌بندی و معرفی ۱۰۰ مورد برتر انجام نمی‌شود."
+                },
                 color = Muted, modifier = Modifier.padding(18.dp)
             )
         }
