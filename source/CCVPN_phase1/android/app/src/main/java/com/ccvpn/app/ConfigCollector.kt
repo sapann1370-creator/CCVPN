@@ -37,7 +37,7 @@ object ConfigCollector {
     )
 
     private val configPattern = Regex(
-        "(?i)(?:vless|vmess|trojan|ss|ssr|hysteria2|hysteria|tuic|socks5?|https?)://[^\\s\\"'<>]+"
+        "(?i)(?:vless|vmess|trojan|ss|ssr|hysteria2|hysteria|tuic|socks5?|https?)://[^\\s\\x22\\x27<>]+"
     )
 
     suspend fun collect(): List<CollectedConfig> = withContext(Dispatchers.IO) {
@@ -60,7 +60,7 @@ object ConfigCollector {
                     val normalized = candidate.trim().trimEnd(',', ';', ')', ']', '}')
                         .replace("&amp;", "&")
                     val item = parseConfig(normalized, source) ?: return@candidateLoop
-                    val key = "\${item.protocol}|\${item.host.lowercase(Locale.ROOT)}|\${item.port}|\${item.id}"
+                    val key = item.protocol + "|" + item.host.lowercase(Locale.ROOT) + "|" + item.port + "|" + item.id
                     if (!found.containsKey(key)) found[key] = item
                 }
             } catch (_: Exception) {
@@ -97,7 +97,7 @@ object ConfigCollector {
     }
 
     private fun decodeIfBase64(value: String): String {
-        val compact = value.trim().replace("\\\\s".toRegex(), "")
+        val compact = value.trim().replace("\\s".toRegex(), "")
         if (compact.length < 80 || compact.contains("://")) return value
         return try {
             val padded = compact + "=".repeat((4 - compact.length % 4) % 4)
@@ -166,5 +166,5 @@ object ConfigCollector {
     }
 
     private fun countryFrom(remark: String): String? =
-        Regex("\\\\\\\\[([A-Za-z]{2})\\\\\\\\]").find(remark)?.groupValues?.get(1)?.uppercase(Locale.ROOT)
+        Regex("\\[([A-Za-z]{2})\\]").find(remark)?.groupValues?.get(1)?.uppercase(Locale.ROOT)
 }
