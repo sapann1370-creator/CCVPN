@@ -38,7 +38,6 @@ class MainActivity : ComponentActivity() {
 fun CcVpnApp() {
     val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(0) }
-    var connecting by remember { mutableStateOf(false) }
     var configs by remember(context) { mutableStateOf(ConfigStorage.load(context)) }
     var collecting by remember { mutableStateOf(false) }
     var collectMessage by remember { mutableStateOf("برای دریافت کانفیگ‌های عمومی، دکمه زیر را بزنید.") }
@@ -78,14 +77,19 @@ fun CcVpnApp() {
             }
         ) { padding ->
             when (selectedTab) {
-                0 -> HomeScreen(padding, connecting, configs, collecting, collectMessage, { connecting = !connecting }) {
+                0 -> HomeScreen(padding, configs, collecting, collectMessage) {
                     scope.launch {
                         collecting = true
                         collectMessage = "در حال دریافت از منابع عمومی..."
                         try {
-                            configs = ConfigCollector.collect()
-                            if (configs.isNotEmpty()) ConfigStorage.save(context, configs)
-                            collectMessage = if (configs.isEmpty()) "فعلاً کانفیگی از منابع دریافت نشد؛ بعداً دوباره امتحان کنید." else "${configs.size} کانفیگ دریافت شد. هنوز تست اتصال و سرعت انجام نشده است."
+                            val freshConfigs = ConfigCollector.collect()
+                            if (freshConfigs.isNotEmpty()) {
+                                configs = freshConfigs
+                                ConfigStorage.save(context, freshConfigs)
+                                collectMessage = "${freshConfigs.size} کانفیگ جدید دریافت و روی گوشی ذخیره شد؛ هنوز تست نشده‌اند."
+                            } else {
+                                collectMessage = "از منابع فعلی کانفیگ تازه‌ای دریافت نشد؛ فهرست قبلی حفظ شد."
+                            }
                         } catch (_: Exception) {
                             collectMessage = "دریافت ناموفق بود؛ اتصال اینترنت را بررسی کنید."
                         } finally {
@@ -102,7 +106,7 @@ fun CcVpnApp() {
 }
 
 @Composable
-private fun HomeScreen(padding: PaddingValues, connecting: Boolean, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, onConnect: () -> Unit, onCollect: () -> Unit) {
+private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, onCollect: () -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -126,15 +130,16 @@ private fun HomeScreen(padding: PaddingValues, connecting: Boolean, configs: Lis
         item { Text("وضعیت اتصال", color = Muted, fontSize = 14.sp) }
         item {
             Text(
-                if (connecting) "در انتظار موتور اتصال" else "آماده اتصال",
+                "موتور اتصال هنوز آماده نیست",
                 color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold
             )
         }
-        item { Text("در این نسخه اتصال VPN هنوز فعال نشده است", color = Muted, fontSize = 11.sp) }
+        item { Text("تا تکمیل و آزمایش موتور VPN، اتصال غیرفعال است.", color = Muted, fontSize = 11.sp) }
         item { Spacer(Modifier.height(26.dp)) }
         item {
             Surface(
-                onClick = onConnect,
+                onClick = {},
+                enabled = false,
                 shape = CircleShape,
                 color = Color(0xFF142B50),
                 border = androidx.compose.foundation.BorderStroke(3.dp, Blue),
@@ -142,8 +147,8 @@ private fun HomeScreen(padding: PaddingValues, connecting: Boolean, configs: Lis
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Icon(Icons.Default.PowerSettingsNew, null, tint = Color(0xFF60A5FA), modifier = Modifier.size(54.dp))
-                    Text("CONNECT", color = Color(0xFF60A5FA), fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("اتصال هوشمند", color = Muted, fontSize = 11.sp)
+                    Text("به‌زودی", color = Muted, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("در حال توسعه", color = Muted, fontSize = 11.sp)
                 }
             }
         }
