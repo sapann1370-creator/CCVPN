@@ -72,12 +72,20 @@ object ConfigCollector {
 
     private fun download(source: String): String {
         val connection = URL(source).openConnection() as HttpURLConnection
-        connection.connectTimeout = 12000
-        connection.readTimeout = 20000
+        connection.connectTimeout = 8000
+        connection.readTimeout = 12000
         connection.instanceFollowRedirects = true
         connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) CCVPN/0.1")
         connection.setRequestProperty("Accept", "text/plain,text/html,*/*")
         try {
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                throw IllegalStateException("Source returned HTTP $status")
+            }
+            val declaredSize = connection.contentLengthLong
+            if (declaredSize > 3L * 1024 * 1024) {
+                throw IllegalStateException("Source is too large")
+            }
             connection.inputStream.use { input ->
                 val output = java.io.ByteArrayOutputStream()
                 val buffer = ByteArray(8192)
