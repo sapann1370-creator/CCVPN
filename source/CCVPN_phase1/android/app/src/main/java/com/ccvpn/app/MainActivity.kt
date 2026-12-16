@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 private val Bg = Color(0xFF0B1120)
 private val Panel = Color(0xFF172337)
@@ -36,6 +37,10 @@ class MainActivity : ComponentActivity() {
 fun CcVpnApp() {
     var selectedTab by remember { mutableStateOf(0) }
     var connecting by remember { mutableStateOf(false) }
+    var configs by remember { mutableStateOf<List<CollectedConfig>>(emptyList()) }
+    var collecting by remember { mutableStateOf(false) }
+    var collectMessage by remember { mutableStateOf("برای دریافت کانفیگ‌های عمومی، دکمه زیر را بزنید.") }
+    val scope = rememberCoroutineScope()
     MaterialTheme(
         colorScheme = darkColorScheme(
             background = Bg,
@@ -71,7 +76,20 @@ fun CcVpnApp() {
             }
         ) { padding ->
             when (selectedTab) {
-                0 -> HomeScreen(padding, connecting) { connecting = !connecting }
+                0 -> HomeScreen(padding, connecting, configs, collecting, collectMessage, { connecting = !connecting }) {
+                    scope.launch {
+                        collecting = true
+                        collectMessage = "در حال دریافت از منابع عمومی..."
+                        try {
+                            configs = ConfigCollector.collect()
+                            collectMessage = if (configs.isEmpty()) "فعلاً کانفیگی از منابع دریافت نشد؛ بعداً دوباره امتحان کنید." else "${configs.size} کانفیگ دریافت شد. هنوز تست اتصال و سرعت انجام نشده است."
+                        } catch (_: Exception) {
+                            collectMessage = "دریافت ناموفق بود؛ اتصال اینترنت را بررسی کنید."
+                        } finally {
+                            collecting = false
+                        }
+                    }
+                }
                 1 -> CountriesScreen(padding)
                 2 -> TopScreen(padding)
                 else -> SettingsScreen(padding)
@@ -81,7 +99,7 @@ fun CcVpnApp() {
 }
 
 @Composable
-private fun HomeScreen(padding: PaddingValues, connecting: Boolean, onConnect: () -> Unit) {
+private fun HomeScreen(padding: PaddingValues, connecting: Boolean, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, onConnect: () -> Unit, onCollect: () -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -147,13 +165,37 @@ private fun HomeScreen(padding: PaddingValues, connecting: Boolean, onConnect: (
         item { Spacer(Modifier.height(14.dp)) }
         item {
             Button(
-                onClick = { },
+                onClick = onCollect,
+                enabled = !collecting,
                 modifier = Modifier.fillMaxWidth().height(54.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Icon(Icons.Default.Refresh, null)
                 Spacer(Modifier.width(8.dp))
-                Text("آپدیت و تست کانفیگ‌ها")
+                Text(if (collecting) "در حال جمع‌آوری..." else "دریافت کانفیگ‌های عمومی")
+            }
+        }
+        item {
+            Spacer(Modifier.height(10.dp))
+            Text(collectMessage, color = Muted, fontSize = 12.sp)
+        }
+        if (configs.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(12.dp))
+                Text("کانفیگ‌های دریافت‌شده (${configs.size})", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("این فهرست هنوز تأییدشده یا رتبه‌بندی سرعت نیست.", color = Muted, fontSize = 11.sp)
+            }
+            items(configs.take(30).size) { index ->
+                val config = configs[index]
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = Panel)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text(config.protocol + " · " + config.remark.take(48), color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(config.host + ":" + config.port, color = Muted, fontSize = 11.sp)
+                    }
+                }
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
