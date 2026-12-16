@@ -1,9 +1,11 @@
 package com.ccvpn.app
 
+import android.text.Html
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.net.URLDecoder
@@ -16,79 +18,153 @@ data class CollectedConfig(
     val host: String,
     val port: Int,
     val remark: String,
-    val countryCode: String?
+    val countryCode: String?,
+    val source: String = ""
 )
 
 object ConfigCollector {
-    // Public community feeds. Their contents are untrusted and are not proof that a proxy works.
+    // Public feeds only. All returned configurations are untrusted and unverified.
     private val sources = listOf(
         "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/best.txt",
-        "https://raw.githubusercontent.com/imnocrew/vpn-configs/master/top200.txt"
+        "https://raw.githubusercontent.com/imnocrew/vpn-configs/master/top200.txt",
+        "https://raw.githubusercontent.com/V2RayRoot/V2RayConfig/main/Config/vless.txt",
+        "https://raw.githubusercontent.com/V2RayRoot/V2RayConfig/main/Config/vmess.txt",
+        "https://raw.githubusercontent.com/V2RayRoot/V2RayConfig/main/Config/trojan.txt",
+        "https://raw.githubusercontent.com/V2RayRoot/V2RayConfig/main/Config/shadowsocks.txt",
+        "https://raw.githubusercontent.com/freeVpnMan/abc-configs-free-vpn-proxy/main/README.md",
+        "https://t.me/s/abc_vpn_configs",
+        "https://t.me/s/oneclickvpnkeys"
+    )
+
+    private val configPattern = Regex(
+        "(?i)(?:vless|vmess|trojan|ss|ssr|hysteria2|hysteria|tuic|socks5?|https?)://[^\\s\\"'<>]+"
     )
 
     suspend fun collect(): List<CollectedConfig> = withContext(Dispatchers.IO) {
         val found = LinkedHashMap<String, CollectedConfig>()
         sources.forEach { source ->
             try {
-                val connection = URL(source).openConnection()
-                connection.connectTimeout = 12000
-                connection.readTimeout = 20000
-                connection.setRequestProperty("User-Agent", "CCVPN-Android/0.1")
-                val body = connection.getInputStream().bufferedReader(Charsets.UTF_8).use { it.readText() }
-                decodeIfBase64(body).lineSequence().forEach lineLoop@{ raw ->
-                    val line = raw.trim().replace("&amp;", "&")
-                    val item = parseConfig(line) ?: return@lineLoop
-                    val key = "${item.protocol}|${item.host.lowercase(Locale.ROOT)}|${item.port}|${item.id}"
+                val body = download(source)
+                val decoded = decodeIfBase64(body)
+                val readable = if (source.contains("t.me/s/")) {
+                    Html.fromHtml(decoded, Html.FROM_HTML_MODE_LEGACY).toString()
+                } else decoded
+                val candidates = LinkedHashSet<String>()
+                readable.lineSequence().map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .forEach { candidates.add(it) }
+                configPattern.findAll(decoded).forEach { candidates.add(it.value) }
+                configPattern.findAll(readable).forEach { candidates.add(it.value) }
+
+                candidates.forEach candidateLoop@{ candidate ->
+                    val normalized = candidate.trim().trimEnd(',', ';', ')', ']', '}')
+                        .replace("&amp;", "&")
+                    val item = parseConfig(normalized, source) ?: return@candidateLoop
+                    val key = "\${item.protocol}|\${item.host.lowercase(Locale.ROOT)}|\${item.port}|\${item.id}"
                     if (!found.containsKey(key)) found[key] = item
                 }
             } catch (_: Exception) {
-                // Keep processing the remaining public feeds if one source is unavailable.
+                // A failed or unavailable public source must not stop other sources.
             }
         }
         found.values.toList()
     }
 
+    private fun download(source: String): String {
+        val connection = URL(source).openConnection() as HttpURLConnection
+        connection.connectTimeout = 12000
+        connection.readTimeout = 20000
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) CCVPN/0.1")
+        connection.setRequestProperty("Accept", "text/plain,text/html,*/*")
+        try {
+            connection.inputStream.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    if (total > 3 * 1024 * 1024) throw IllegalStateException("Source is too large")
+                    output.write(buffer, 0, count)
+                }
+                return output.toString("UTF-8")
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun decodeIfBase64(value: String): String {
-        val compact = value.trim().replace("\\s".toRegex(), "")
-        if (compact.length < 80) return value
+        val compact = value.trim().replace("\\\\s".toRegex(), "")
+        if (compact.length < 80 || compact.contains("://")) return value
         return try {
-            val decoded = Base64.decode(compact, Base64.DEFAULT).toString(Charsets.UTF_8)
-            if (decoded.contains("://") && decoded.count { it == '\n' } > 0) decoded else value
+            val padded = compact + "=".repeat((4 - compact.length % 4) % 4)
+            val decoded = Base64.decode(padded, Base64.DEFAULT or Base64.URL_SAFE).toString(Charsets.UTF_8)
+            if (configPattern.containsMatchIn(decoded)) decoded else value
         } catch (_: Exception) {
             value
         }
     }
 
-    private fun parseConfig(line: String): CollectedConfig? {
+    private fun parseConfig(raw: String, source: String): CollectedConfig? {
+        val line = raw.trim()
         val lower = line.lowercase(Locale.ROOT)
-        val protocol = listOf("vless", "vmess", "trojan", "ss", "ssr", "hysteria2", "hysteria", "tuic", "wireguard")
-            .firstOrNull { lower.startsWith("$it://") } ?: return null
+        val protocol = listOf(
+            "vless", "vmess", "trojan", "ss", "ssr", "hysteria2", "hysteria",
+            "tuic", "socks5", "socks", "http", "https"
+        ).firstOrNull { lower.startsWith("$it://") } ?: return null
 
         return try {
             val remark = try {
-                URLDecoder.decode(line.substringAfter('#', ""), "UTF-8")
+                URLDecoder.decode(line.substringAfter('#', "").replace("+", "%2B"), "UTF-8")
             } catch (_: Exception) { "" }
 
             if (protocol == "vmess") {
-                val encoded = line.substringAfter("://").substringBefore('#')
-                val jsonText = Base64.decode(encoded, Base64.DEFAULT).toString(Charsets.UTF_8)
+                val encoded = line.substringAfter("://").substringBefore('#').trim()
+                val padded = encoded + "=".repeat((4 - encoded.length % 4) % 4)
+                val jsonText = Base64.decode(padded, Base64.DEFAULT or Base64.URL_SAFE).toString(Charsets.UTF_8)
                 val json = JSONObject(jsonText)
                 val host = json.optString("add").takeIf { it.isNotBlank() } ?: return null
                 val port = json.optString("port").toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
                 val id = json.optString("id", host)
-                return CollectedConfig(id, line, "VMESS", host, port, remark.ifBlank { host }, countryFrom(remark))
+                return CollectedConfig(id, line, "VMESS", host, port, remark.ifBlank { host }, countryFrom(remark), source)
             }
 
-            val uri = URI(line.substringBefore('#'))
-            val host = uri.host ?: return null
-            val port = uri.port.takeIf { it in 1..65535 } ?: return null
-            val id = uri.userInfo?.take(24) ?: host
-            CollectedConfig(id, line, protocol.uppercase(Locale.ROOT), host, port, remark.ifBlank { host }, countryFrom(remark))
+            val parsedUri = if (protocol == "ss") parseShadowsocksUri(line) else URI(line.substringBefore('#'))
+            val host = parsedUri.host?.takeIf { it.isNotBlank() } ?: return null
+            val port = parsedUri.port.takeIf { it in 1..65535 } ?: return null
+            val id = parsedUri.userInfo?.take(48) ?: host
+            CollectedConfig(
+                id = id,
+                uri = line,
+                protocol = protocol.uppercase(Locale.ROOT),
+                host = host,
+                port = port,
+                remark = remark.ifBlank { host },
+                countryCode = countryFrom(remark),
+                source = source
+            )
         } catch (_: Exception) {
             null
         }
     }
 
+    private fun parseShadowsocksUri(line: String): URI {
+        val rawPayload = line.substringAfter("ss://").substringBefore('#')
+        if (rawPayload.contains("@")) return URI("ss://$rawPayload")
+        val encodedPart = rawPayload.substringBefore('?')
+        val padded = encodedPart + "=".repeat((4 - encodedPart.length % 4) % 4)
+        val decoded = try {
+            Base64.decode(padded, Base64.DEFAULT or Base64.URL_SAFE).toString(Charsets.UTF_8)
+        } catch (_: Exception) {
+            throw IllegalArgumentException("Invalid Shadowsocks URI")
+        }
+        val suffix = rawPayload.substringAfter('?', "").let { if (it.isBlank()) "" else "?$it" }
+        return URI("ss://$decoded$suffix")
+    }
+
     private fun countryFrom(remark: String): String? =
-        Regex("\\[([A-Za-z]{2})\\]").find(remark)?.groupValues?.get(1)?.uppercase(Locale.ROOT)
+        Regex("\\\\\\\\[([A-Za-z]{2})\\\\\\\\]").find(remark)?.groupValues?.get(1)?.uppercase(Locale.ROOT)
 }
