@@ -1,0 +1,231 @@
+package com.ccvpn.app
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val Bg = Color(0xFF0B1120)
+private val Panel = Color(0xFF172337)
+private val Blue = Color(0xFF2563EB)
+private val Muted = Color(0xFF94A3B8)
+private val Green = Color(0xFF34D399)
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { CcVpnApp() }
+    }
+}
+
+@Composable
+fun CcVpnApp() {
+    var selectedTab by remember { mutableStateOf(0) }
+    var connecting by remember { mutableStateOf(false) }
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            background = Bg,
+            surface = Panel,
+            primary = Blue,
+            secondary = Green,
+            onBackground = Color.White,
+            onSurface = Color.White
+        )
+    ) {
+        Scaffold(
+            containerColor = Bg,
+            bottomBar = {
+                NavigationBar(containerColor = Panel, contentColor = Color.White) {
+                    val items = listOf("خانه", "کشورها", "برترین‌ها", "تنظیمات")
+                    val icons = listOf(Icons.Default.Home, Icons.Default.Public, Icons.Default.EmojiEvents, Icons.Default.Settings)
+                    items.forEachIndexed { index, label ->
+                        NavigationBarItem(
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            icon = { Icon(icons[index], contentDescription = label) },
+                            label = { Text(label, fontSize = 10.sp) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = Color.White,
+                                indicatorColor = Blue,
+                                unselectedIconColor = Muted,
+                                selectedTextColor = Color.White,
+                                unselectedTextColor = Muted
+                            )
+                        )
+                    }
+                }
+            }
+        ) { padding ->
+            when (selectedTab) {
+                0 -> HomeScreen(padding, connecting) { connecting = !connecting }
+                1 -> CountriesScreen(padding)
+                2 -> TopScreen(padding)
+                else -> SettingsScreen(padding)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(padding: PaddingValues, connecting: Boolean, onConnect: () -> Unit) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        item { Spacer(Modifier.height(24.dp)) }
+        item {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Surface(color = Blue, shape = RoundedCornerShape(14.dp)) {
+                    Icon(Icons.Default.Shield, null, Modifier.padding(12.dp), tint = Color.White)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text("CCVPN", fontSize = 25.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text("SMART VPN", fontSize = 10.sp, color = Muted, letterSpacing = 2.sp)
+                }
+                Spacer(Modifier.weight(1f))
+                Icon(Icons.Default.Settings, null, tint = Muted)
+            }
+        }
+        item { Spacer(Modifier.height(44.dp)) }
+        item { Text("وضعیت اتصال", color = Muted, fontSize = 14.sp) }
+        item {
+            Text(
+                if (connecting) "در انتظار موتور اتصال" else "آماده اتصال",
+                color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold
+            )
+        }
+        item { Text("در این نسخه اتصال VPN هنوز فعال نشده است", color = Muted, fontSize = 11.sp) }
+        item { Spacer(Modifier.height(26.dp)) }
+        item {
+            Surface(
+                onClick = onConnect,
+                shape = CircleShape,
+                color = Color(0xFF142B50),
+                border = androidx.compose.foundation.BorderStroke(3.dp, Blue),
+                modifier = Modifier.size(174.dp)
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                    Icon(Icons.Default.PowerSettingsNew, null, tint = Color(0xFF60A5FA), modifier = Modifier.size(54.dp))
+                    Text("CONNECT", color = Color(0xFF60A5FA), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("اتصال هوشمند", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+        item { Spacer(Modifier.height(28.dp)) }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                MetricCard("پینگ", "-- ms", Modifier.weight(1f))
+                MetricCard("سرعت دانلود", "-- Mbps", Modifier.weight(1f))
+            }
+        }
+        item { Spacer(Modifier.height(14.dp)) }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Text("بهترین سرور", color = Muted, fontSize = 12.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("هنوز سروری انتخاب نشده", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("پس از جمع‌آوری و تست نمایش داده می‌شود", color = Muted, fontSize = 11.sp)
+                }
+            }
+        }
+        item { Spacer(Modifier.height(14.dp)) }
+        item {
+            Button(
+                onClick = { },
+                modifier = Modifier.fillMaxWidth().height(54.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Default.Refresh, null)
+                Spacer(Modifier.width(8.dp))
+                Text("آپدیت و تست کانفیگ‌ها")
+            }
+        }
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun MetricCard(title: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier, colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(title, color = Muted, fontSize = 12.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(value, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun CountriesScreen(padding: PaddingValues) {
+    val countries = listOf("🇩🇪" to "آلمان", "🇳🇱" to "هلند", "🇫🇮" to "فنلاند", "🇺🇸" to "آمریکا", "🇫🇷" to "فرانسه", "🇬🇧" to "انگلستان")
+    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
+        Text("کشورها و سرورها", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        Text("فهرست کشورها؛ سرور فعال هنوز دریافت نشده است", color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.height(16.dp))
+        countries.forEach { (flag, name) ->
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                colors = CardDefaults.cardColors(containerColor = Panel)
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(flag, fontSize = 25.sp)
+                    Spacer(Modifier.width(12.dp))
+                    Text(name, color = Color.White, fontWeight = FontWeight.Medium)
+                    Spacer(Modifier.weight(1f))
+                    Text("۰ سرور", color = Muted, fontSize = 12.sp)
+                    Icon(Icons.Default.ChevronLeft, null, tint = Muted)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopScreen(padding: PaddingValues) {
+    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
+        Text("۱۰۰ سرور برتر", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(18.dp))
+        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Text(
+                "هنوز کانفیگ واقعی جمع‌آوری و آزمایش نشده است. پس از فعال شدن منابع، سرورها بر اساس کیفیت اتصال رتبه‌بندی می‌شوند.",
+                color = Muted, modifier = Modifier.padding(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(padding: PaddingValues) {
+    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
+        Text("تنظیمات", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(16.dp))
+        Text("پروتکل‌های هدف", color = Muted)
+        Spacer(Modifier.height(8.dp))
+        listOf("VLESS", "VMess", "Trojan", "Shadowsocks", "Hysteria2", "TUIC", "WireGuard", "OpenVPN", "SOCKS").forEach {
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                colors = CardDefaults.cardColors(containerColor = Panel)
+            ) {
+                Text(it, color = Color.White, modifier = Modifier.padding(13.dp))
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("نسخه 0.1.0 · زیرساخت اولیه", color = Muted, fontSize = 11.sp)
+    }
+}
