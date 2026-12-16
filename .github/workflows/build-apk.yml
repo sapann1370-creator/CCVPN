@@ -1,0 +1,52 @@
+name: CCVPN Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'CCVPN_phase1_source.zip'
+      - '.github/workflows/build-apk.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Extract project and build APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -q CCVPN_phase1_source.zip -d source
+          PROJECT_DIR=$(find source -name settings.gradle.kts -print -quit | xargs dirname)
+          if [ -z "$PROJECT_DIR" ]; then
+            echo 'settings.gradle.kts not found in ZIP'
+            exit 1
+          fi
+          echo "Building project at: $PROJECT_DIR"
+          gradle -p "$PROJECT_DIR" assembleDebug
+          mkdir -p output
+          find "$PROJECT_DIR" -type f -path '*/build/outputs/apk/debug/*.apk' -exec cp {} output/ \;
+          test -n "$(find output -name '*.apk' -print -quit)"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: CCVPN-debug-APK
+          path: output/*.apk
+          if-no-files-found: error
