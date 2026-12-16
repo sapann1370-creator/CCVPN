@@ -40,7 +40,7 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      - name: Extract project and build APK
+      - name: Extract project
         shell: bash
         run: |
           set -euo pipefail
@@ -50,8 +50,35 @@ jobs:
             echo 'settings.gradle.kts not found in ZIP'
             exit 1
           fi
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Building project at: $PROJECT_DIR"
-          gradle -p "$PROJECT_DIR" assembleDebug
+
+      - name: Configure Maven mirror
+        shell: bash
+        run: |
+          cat > /tmp/maven-mirror.init.gradle <<'EOF'
+          gradle.beforeSettings { settings ->
+              settings.pluginManagement.repositories.maven {
+                  name = "GoogleCloudMavenCentralMirror"
+                  url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+              }
+              settings.dependencyResolutionManagement.repositories.maven {
+                  name = "GoogleCloudMavenCentralMirror"
+                  url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+              }
+          }
+          EOF
+
+      - name: Build debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --init-script /tmp/maven-mirror.init.gradle -p "$PROJECT_DIR" assembleDebug
+
+      - name: Collect APK
+        shell: bash
+        run: |
+          set -euo pipefail
           mkdir -p output
           find "$PROJECT_DIR" -type f -path '*/build/outputs/apk/debug/*.apk' -exec cp {} output/ \;
           test -n "$(find output -name '*.apk' -print -quit)"
