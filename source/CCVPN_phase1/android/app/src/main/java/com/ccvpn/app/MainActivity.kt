@@ -15,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -35,9 +36,10 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun CcVpnApp() {
+    val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(0) }
     var connecting by remember { mutableStateOf(false) }
-    var configs by remember { mutableStateOf<List<CollectedConfig>>(emptyList()) }
+    var configs by remember(context) { mutableStateOf(ConfigStorage.load(context)) }
     var collecting by remember { mutableStateOf(false) }
     var collectMessage by remember { mutableStateOf("برای دریافت کانفیگ‌های عمومی، دکمه زیر را بزنید.") }
     val scope = rememberCoroutineScope()
@@ -82,6 +84,7 @@ fun CcVpnApp() {
                         collectMessage = "در حال دریافت از منابع عمومی..."
                         try {
                             configs = ConfigCollector.collect()
+                            if (configs.isNotEmpty()) ConfigStorage.save(context, configs)
                             collectMessage = if (configs.isEmpty()) "فعلاً کانفیگی از منابع دریافت نشد؛ بعداً دوباره امتحان کنید." else "${configs.size} کانفیگ دریافت شد. هنوز تست اتصال و سرعت انجام نشده است."
                         } catch (_: Exception) {
                             collectMessage = "دریافت ناموفق بود؛ اتصال اینترنت را بررسی کنید."
