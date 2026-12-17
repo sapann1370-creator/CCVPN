@@ -114,6 +114,8 @@ object SingBoxEndpointProfiles {
             }
             tls.put("control_wrap", control)
         }
+        values("remote-cert-tls").firstOrNull()?.let { tls.put("remote_certificate_tls", it) }
+        values("tls-version-min").firstOrNull()?.let { tls.put("version_min", it) }
         if (tls.length() > 0) endpoint.put("tls", tls)
 
         values("cipher").firstOrNull()?.let { endpoint.put("cipher", it) }
