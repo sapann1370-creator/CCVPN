@@ -174,8 +174,9 @@ object SingBoxEndpointProfiles {
             }
         }
         values("route-ipv6").forEach { value ->
-            val network = value.split(Regex("\\s+")).firstOrNull()
-                ?: error("مقصد route-ipv6 در OpenVPN موجود نیست")
+            val network = requireNotNull(value.split(Regex("\\s+")).firstOrNull()) {
+                "مقصد route-ipv6 در OpenVPN موجود نیست"
+            }
             explicitRoutes.add(parseIpv6Cidr(network))
         }
         if (explicitRoutes.isNotEmpty()) endpoint.put("routes", JSONArray(explicitRoutes))
@@ -190,7 +191,9 @@ object SingBoxEndpointProfiles {
     private fun parseIpv4Address(value: String): String {
         val octets = value.split(".")
         require(octets.size == 4) { "نشانی IPv4 در route OpenVPN نامعتبر است" }
-        val parsed = octets.map { it.toIntOrNull() ?: error("نشانی IPv4 در route OpenVPN نامعتبر است") }
+        val parsed = octets.map {
+            requireNotNull(it.toIntOrNull()) { "نشانی IPv4 در route OpenVPN نامعتبر است" }
+        }
         require(parsed.all { it in 0..255 }) { "نشانی IPv4 در route OpenVPN خارج از محدوده است" }
         return parsed.joinToString(".")
     }
@@ -199,7 +202,7 @@ object SingBoxEndpointProfiles {
         val parts = value.split("/", limit = 2)
         require(parts.size == 2) { "CIDR در route OpenVPN نامعتبر است" }
         val address = parseIpv4Address(parts[0])
-        val prefix = parts[1].toIntOrNull() ?: error("پیشوند IPv4 در route OpenVPN نامعتبر است")
+        val prefix = requireNotNull(parts[1].toIntOrNull()) { "پیشوند IPv4 در route OpenVPN نامعتبر است" }
         require(prefix in 0..32) { "پیشوند IPv4 در route OpenVPN خارج از محدوده است" }
         return "$address/$prefix"
     }
@@ -217,7 +220,7 @@ object SingBoxEndpointProfiles {
         require(parts.size == 2 && parts[0].contains(":") && !parts[0].contains("%")) {
             "CIDR در route-ipv6 نامعتبر است"
         }
-        val prefix = parts[1].toIntOrNull() ?: error("پیشوند IPv6 در route-ipv6 نامعتبر است")
+        val prefix = requireNotNull(parts[1].toIntOrNull()) { "پیشوند IPv6 در route-ipv6 نامعتبر است" }
         require(prefix in 0..128) { "پیشوند IPv6 در route-ipv6 خارج از محدوده است" }
         val address = runCatching { java.net.InetAddress.getByName(parts[0]) }.getOrNull()
         require(address is java.net.Inet6Address) { "نشانی IPv6 در route-ipv6 نامعتبر است" }
