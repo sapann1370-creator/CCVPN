@@ -31,7 +31,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -65,6 +67,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun CcVpnApp() {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var libboxReadyState by remember { mutableStateOf(CCVPNApplication.libboxReady) }
     var libboxInitErrorState by remember { mutableStateOf(CCVPNApplication.libboxInitError) }
     LaunchedEffect(Unit) {
@@ -75,7 +78,12 @@ fun CcVpnApp() {
         }
     }
     var selectedTab by remember { mutableStateOf(0) }
-    var configs by remember(context) { mutableStateOf(ConfigStorage.load(context)) }
+    var configs by remember { mutableStateOf(emptyList<CollectedConfig>()) }
+    var storageReady by remember { mutableStateOf(false) }
+    LaunchedEffect(context) {
+        configs = withContext(Dispatchers.IO) { ConfigStorage.load(context) }
+        storageReady = true
+    }
     var collecting by remember { mutableStateOf(false) }
     var collectMessage by remember { mutableStateOf("برای دریافت کانفیگ‌های عمومی، دکمه زیر را بزنید.") }
     var auditing by remember { mutableStateOf(false) }
@@ -99,7 +107,11 @@ fun CcVpnApp() {
                     CCVPNVpnService.ACTION_BENCHMARK_FINISHED -> {
                         benchmarking = false
                         benchmarkMessage = intent.getStringExtra("message").orEmpty()
-                        configs = ConfigStorage.load(context ?: return)
+                        val appContext = context ?: return
+                        scope.launch(Dispatchers.IO) {
+                            val loaded = ConfigStorage.load(appContext)
+                            withContext(Dispatchers.Main) { configs = loaded }
+                        }
                     }
                     CCVPNVpnService.ACTION_CONNECTION_STATUS -> {
                         connectionMessage = intent.getStringExtra("message").orEmpty()
@@ -119,7 +131,7 @@ fun CcVpnApp() {
         SingBoxConfigBuilder.build(imported)
         val updated = configs.filterNot { it.stableKey == imported.stableKey } + imported
         configs = updated
-        ConfigStorage.save(context, updated)
+        scope.launch(Dispatchers.IO) { ConfigStorage.save(context, updated) }
         collectMessage = "پروفایل " + imported.protocol + " وارد شد؛ برای بررسی و رتبه‌بندی، آزمون اولیه و سپس آزمون واقعی تونل را اجرا کنید."
     }
     val profileImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -276,7 +288,6 @@ fun CcVpnApp() {
         context.startService(intent)
         connectionMessage = "درخواست قطع اتصال ارسال شد."
     }
-    val scope = rememberCoroutineScope()
     MaterialTheme(
         colorScheme = darkColorScheme(
             background = Bg,
@@ -313,7 +324,7 @@ fun CcVpnApp() {
         ) { padding ->
             when (selectedTab) {
                 0 -> HomeScreen(
-                    padding, configs, collecting, collectMessage, auditing, auditMessage, connectionMessage,
+                    padding, configs, storageReady, collecting, collectMessage, auditing, auditMessage, connectionMessage,
                     benchmarkMessage, benchmarking, onBenchmark = { startBenchmark() },
                     onImportProfile = { profileImportLauncher.launch(arrayOf("*/*")) },
                     onConnect = { startVpn() }, onDisconnect = { stopVpn() },
@@ -343,7 +354,7 @@ fun CcVpnApp() {
                                     val remoteKeys = mergedRemote.map { it.stableKey }.toSet()
                                     val merged = mergedRemote + configs.filter { it.source == "local-import" && it.stableKey !in remoteKeys }
                                     configs = merged
-                                    ConfigStorage.save(context, merged)
+                                    withContext(Dispatchers.IO) { ConfigStorage.save(context, merged) }
                                     collectMessage = "${report.configs.size} کانفیگ ذخیره شد | منابع موفق: ${report.successfulSources} | ناموفق: ${report.failedSources} | بدون کانفیگ: ${report.emptySources}؛ هنوز تست نشده‌اند."
                                 } else {
                                     collectMessage = "کانفیگ تازه‌ای پیدا نشد | منابع موفق: ${report.successfulSources} | ناموفق: ${report.failedSources}؛ فهرست قبلی حفظ شد."
