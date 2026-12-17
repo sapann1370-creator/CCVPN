@@ -68,7 +68,7 @@ object ConfigCollector {
     )
 
     private val configPattern = Regex(
-        "(?i)(?:vless|vmess|trojan|ss|ssr|hysteria2|hysteria|tuic|socks5?)://[^\\s\\x22\\x27<>]+"
+        "(?i)(?:vless|vmess|trojan|ss|hysteria2|tuic|socks5?)://[^\\s\\x22\\x27<>]+"
     )
 
     private data class SourceResult(
