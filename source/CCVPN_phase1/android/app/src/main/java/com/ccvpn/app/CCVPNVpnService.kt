@@ -42,15 +42,19 @@ import io.nekohasekai.libbox.newCommandServer
 import io.nekohasekai.libbox.findConnectionOwner as libboxFindConnectionOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface as JavaNetworkInterface
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Minimal Android VpnService adapter for sing-box.
@@ -72,7 +76,9 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    @Volatile private var benchmarkJob: Job? = null
+    @Volatile private var operationJob: Job? = null
+    private val operationGeneration = AtomicLong(0L)
+    private val operationMutex = Mutex()
     @Volatile private var commandServer: CommandServer? = null
     @Volatile private var activeConfig: String? = null
     @Volatile private var tunnelDescriptor: android.os.ParcelFileDescriptor? = null
@@ -87,7 +93,6 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            benchmarkJob?.cancel()
             stopTunnel()
             return START_NOT_STICKY
         }
@@ -98,8 +103,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 return START_NOT_STICKY
             }
             startForeground(NOTIFICATION_ID, notification("آماده‌سازی آزمون سرعت سرورها"))
-            benchmarkJob?.cancel()
-            benchmarkJob = serviceScope.launch { runBenchmark(configs) }
+            launchOperation { runBenchmark(configs) }
             return START_NOT_STICKY
         }
         val config = intent?.getStringExtra(EXTRA_CONFIG)
@@ -107,10 +111,9 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        benchmarkJob?.cancel()
         activeConfig = config
         startForeground(NOTIFICATION_ID, notification("در حال راه‌اندازی تونل"))
-        serviceScope.launch {
+        launchOperation {
             try {
                 ensureCommandServer()
                 serverOrFail().startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
@@ -121,7 +124,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             } catch (error: Exception) {
                 Log.e(TAG, "VPN start failed (${error.javaClass.simpleName})")
                 publishConnectionStatus("اتصال ناموفق: ${error.message ?: "خطای ناشناخته"}")
-                stopTunnel()
+                stopTunnel(cancelOperation = false)
             }
         }
         return START_NOT_STICKY
@@ -130,12 +133,12 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun onBind(intent: Intent): IBinder? = super.onBind(intent)
 
     override fun onRevoke() {
-        benchmarkJob?.cancel()
         stopTunnel()
         super.onRevoke()
     }
 
     override fun onDestroy() {
+        operationJob?.cancel()
         serviceScope.cancel()
         closeDefaultInterfaceMonitor(defaultInterfaceListener)
         closeTunnelDescriptor()
@@ -154,14 +157,38 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         runCatching { descriptor?.close() }
     }
 
-    private fun stopTunnel() {
+    private fun launchOperation(block: suspend () -> Unit) {
+        val generation = operationGeneration.incrementAndGet()
+        operationJob?.cancel()
+        val next = serviceScope.launch(start = CoroutineStart.LAZY) {
+            operationMutex.withLock {
+                if (operationGeneration.get() == generation) block()
+            }
+        }
+        operationJob = next
+        next.invokeOnCompletion {
+            if (operationJob === next) operationJob = null
+        }
+        next.start()
+    }
+
+    private fun stopTunnel(cancelOperation: Boolean = true) {
+        val generation = operationGeneration.incrementAndGet()
+        val running = operationJob
+        if (cancelOperation) running?.cancel()
         serviceScope.launch {
-            closeCommandServer()
-            closeTunnelDescriptor()
-            closeDefaultInterfaceMonitor(defaultInterfaceListener)
-            activeConfig = null
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (cancelOperation && running != null) {
+                runCatching { running.join() }
+            }
+            operationMutex.withLock {
+                if (operationGeneration.get() != generation) return@withLock
+                closeCommandServer()
+                closeTunnelDescriptor()
+                closeDefaultInterfaceMonitor(defaultInterfaceListener)
+                activeConfig = null
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
     }
 
@@ -241,7 +268,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             Log.e(TAG, "VPN benchmark failed (${error.javaClass.simpleName})")
             publishConnectionStatus("آزمون سرعت ناموفق: ${error.message ?: "خطای ناشناخته"}")
             sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون کامل نشد: ${error.message ?: "خطای ناشناخته"}"))
-            if (!completed) stopTunnel()
+            if (!completed) stopTunnel(cancelOperation = false)
         }
     }
 
@@ -310,21 +337,29 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     // CommandServerHandler
     override fun serviceStop() {
         // The core is already stopping its service; avoid recursive closeService().
+        val generation = operationGeneration.incrementAndGet()
+        operationJob?.cancel()
         serviceScope.launch {
-            closeTunnelDescriptor()
-            closeDefaultInterfaceMonitor(defaultInterfaceListener)
-            activeConfig = null
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            operationMutex.withLock {
+                if (operationGeneration.get() != generation) return@withLock
+                closeTunnelDescriptor()
+                closeDefaultInterfaceMonitor(defaultInterfaceListener)
+                activeConfig = null
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
     }
 
     override fun serviceReload() {
         val config = activeConfig ?: return
         serviceScope.launch {
-            runCatching {
-                commandServer?.startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
-            }.onFailure { Log.e(TAG, "VPN reload failed", it) }
+            operationMutex.withLock {
+                if (activeConfig != config || operationJob?.isActive == true) return@withLock
+                runCatching {
+                    commandServer?.startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
+                }.onFailure { Log.e(TAG, "VPN reload failed", it) }
+            }
         }
     }
 
