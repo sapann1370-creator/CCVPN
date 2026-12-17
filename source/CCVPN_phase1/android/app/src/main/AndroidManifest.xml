@@ -3,8 +3,7 @@
     <application
         android:allowBackup="false"
         android:label="CCVPN"
-        android:theme="@android:style/Theme.Material.NoActionBar"
-        >
+        android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
             android:name=".MainActivity"
             android:exported="true">
