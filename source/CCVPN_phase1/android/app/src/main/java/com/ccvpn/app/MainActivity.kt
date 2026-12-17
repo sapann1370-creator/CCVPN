@@ -73,12 +73,16 @@ fun CcVpnApp() {
                         benchmarkMessage = intent.getStringExtra("message").orEmpty()
                         configs = ConfigStorage.load(context ?: return)
                     }
+                    CCVPNVpnService.ACTION_CONNECTION_STATUS -> {
+                        connectionMessage = intent.getStringExtra("message").orEmpty()
+                    }
                 }
             }
         }
         val filter = IntentFilter().apply {
             addAction(CCVPNVpnService.ACTION_BENCHMARK_PROGRESS)
             addAction(CCVPNVpnService.ACTION_BENCHMARK_FINISHED)
+            addAction(CCVPNVpnService.ACTION_CONNECTION_STATUS)
         }
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         onDispose { context.unregisterReceiver(receiver) }
@@ -177,7 +181,7 @@ fun CcVpnApp() {
     }
     fun stopVpn() {
         val intent = Intent(context, CCVPNVpnService::class.java).setAction(CCVPNVpnService.ACTION_STOP)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+        context.startService(intent)
         connectionMessage = "درخواست قطع اتصال ارسال شد."
     }
     val scope = rememberCoroutineScope()
