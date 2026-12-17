@@ -1,0 +1,318 @@
+package com.ccvpn.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.VpnService
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import io.nekohasekai.libbox.AutoRedirectHandlerRef
+import io.nekohasekai.libbox.AutoRedirectSession
+import io.nekohasekai.libbox.BridgeOptions
+import io.nekohasekai.libbox.BridgeSession
+import io.nekohasekai.libbox.CommandServer
+import io.nekohasekai.libbox.CommandServerHandler
+import io.nekohasekai.libbox.ConnectionOwner
+import io.nekohasekai.libbox.DNSModeDisabled
+import io.nekohasekai.libbox.InterfaceUpdateListenerRef
+import io.nekohasekai.libbox.LocalDNSTransport
+import io.nekohasekai.libbox.NeighborUpdateListenerRef
+import io.nekohasekai.libbox.Notification as BoxNotification
+import io.nekohasekai.libbox.OverrideOptions
+import io.nekohasekai.libbox.PlatformInterface
+import io.nekohasekai.libbox.PlatformUser
+import io.nekohasekai.libbox.ShellSession
+import io.nekohasekai.libbox.SystemProxyStatus
+import io.nekohasekai.libbox.TunOptions
+import io.nekohasekai.libbox.WIFIState
+import io.nekohasekai.libbox.newCommandServer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.net.InetAddress
+
+/**
+ * Minimal Android VpnService adapter for sing-box.
+ * Unsupported optional platform integrations are deliberately disabled.
+ */
+class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
+    companion object {
+        const val ACTION_START = "com.ccvpn.app.action.START"
+        const val ACTION_STOP = "com.ccvpn.app.action.STOP"
+        const val EXTRA_CONFIG = "config_json"
+        private const val CHANNEL_ID = "ccvpn_vpn"
+        private const val NOTIFICATION_ID = 4101
+        private const val TAG = "CCVPNVpnService"
+    }
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var commandServer: CommandServer? = null
+    @Volatile private var activeConfig: String? = null
+    @Volatile private var tunnelDescriptor: android.os.ParcelFileDescriptor? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopTunnel()
+            return START_NOT_STICKY
+        }
+        val config = intent?.getStringExtra(EXTRA_CONFIG)
+        if (config.isNullOrBlank() || config.length > 1024 * 1024) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        activeConfig = config
+        startForeground(NOTIFICATION_ID, notification("در حال راه‌اندازی تونل امن"))
+        serviceScope.launch {
+            try {
+                if (!CCVPNApplication.libboxReady) {
+                    error(CCVPNApplication.libboxInitError ?: "هسته sing-box آماده نیست")
+                }
+                closeCommandServer()
+                val server = checkNotNull(newCommandServer(this@CCVPNVpnService, this@CCVPNVpnService)) {
+                    "ساخت CommandServer ناموفق بود"
+                }
+                server.start()
+                commandServer = server
+                server.startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
+                updateNotification("اتصال VPN برقرار شد")
+            } catch (error: Throwable) {
+                Log.e(TAG, "VPN start failed", error)
+                updateNotification("اتصال ناموفق: ${error.message ?: "خطای ناشناخته"}")
+                stopTunnel()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onBind(intent: Intent): IBinder? = super.onBind(intent)
+
+    override fun onRevoke() {
+        stopTunnel()
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        tunnelDescriptor?.close()
+        tunnelDescriptor = null
+        commandServer?.let { server ->
+            runCatching { server.closeService() }
+            runCatching { server.goClose() }
+        }
+        commandServer = null
+        super.onDestroy()
+    }
+
+    private fun stopTunnel() {
+        serviceScope.launch {
+            closeCommandServer()
+            tunnelDescriptor?.close()
+            tunnelDescriptor = null
+            activeConfig = null
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    private fun closeCommandServer() {
+        val server = commandServer
+        commandServer = null
+        if (server != null) {
+            runCatching { server.closeService() }
+            runCatching { server.goClose() }
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "اتصال CCVPN", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+    }
+
+    private fun notification(message: String): Notification =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentTitle("CCVPN")
+                .setContentText(message)
+                .setOngoing(true)
+                .build()
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+                .setSmallIcon(android.R.drawable.stat_sys_warning)
+                .setContentTitle("CCVPN")
+                .setContentText(message)
+                .setOngoing(true)
+                .build()
+        }
+
+    private fun updateNotification(message: String) {
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(message))
+    }
+
+    // CommandServerHandler
+    override fun serviceStop() = stopTunnel()
+
+    override fun serviceReload() {
+        val config = activeConfig ?: return
+        serviceScope.launch {
+            runCatching {
+                commandServer?.startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
+            }.onFailure { Log.e(TAG, "VPN reload failed", it) }
+        }
+    }
+
+    override fun getSystemProxyStatus() = SystemProxyStatus(false, false)
+
+    override fun setSystemProxyEnabled(enabled: Boolean) = Unit
+
+    override fun triggerNativeCrash() = Unit
+
+    override fun writeDebugMessage(message: String) {
+        Log.d("sing-box", message)
+    }
+
+    override fun connectSSHAgent(): Int = -1
+
+    // PlatformInterface
+    override fun localDNSTransport(): LocalDNSTransport? = null
+
+    override fun usePlatformAutoDetectInterfaceControl(): Boolean = true
+
+    override fun autoDetectInterfaceControl(fd: Int) {
+        if (!protect(fd)) error("محافظت از سوکت VPN ناموفق بود")
+    }
+
+    override fun openTun(options: TunOptions): Int {
+        if (VpnService.prepare(this) != null) error("مجوز VPN صادر نشده است")
+        val builder = Builder().setSession("CCVPN").setMtu(options.mtu)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
+
+        options.inet4Address.forEach { builder.addAddress(it.address, it.prefix) }
+        options.inet6Address.forEach { builder.addAddress(it.address, it.prefix) }
+
+        if (options.autoRoute) {
+            if (options.dnsMode != DNSModeDisabled) {
+                options.dnsServerAddress.forEach { builder.addDnsServer(it) }
+            }
+            options.inet4RouteRange.forEach { builder.addRoute(it.address, it.prefix) }
+            options.inet6RouteRange.forEach { builder.addRoute(it.address, it.prefix) }
+            options.includePackage.forEach { packageName ->
+                try {
+                    builder.addAllowedApplication(packageName)
+                } catch (error: PackageManager.NameNotFoundException) {
+                    Log.w(TAG, "Allowed package not found: $packageName", error)
+                }
+            }
+            options.excludePackage.forEach { packageName ->
+                try {
+                    builder.addDisallowedApplication(packageName)
+                } catch (error: PackageManager.NameNotFoundException) {
+                    Log.w(TAG, "Excluded package not found: $packageName", error)
+                }
+            }
+        }
+
+        val descriptor = builder.establish() ?: error("ساخت رابط TUN ناموفق بود")
+        tunnelDescriptor?.close()
+        tunnelDescriptor = descriptor
+        return descriptor.fd
+    }
+
+    override fun findConnectionOwner(
+        ipProtocol: Int,
+        sourceAddress: String,
+        sourcePort: Int,
+        destinationAddress: String,
+        destinationPort: Int
+    ) = ConnectionOwner(-1, "", "", emptyList(), emptyList())
+
+    override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListenerRef?) = Unit
+
+    override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListenerRef?) {
+        listener?.close()
+    }
+
+    override fun getInterfaces() = emptyList<io.nekohasekai.libbox.NetworkInterface>()
+
+    override fun underNetworkExtension() = false
+
+    override fun underAppStore() = false
+
+    override fun includeAllNetworks() = false
+
+    override fun readWIFIState() = WIFIState("", "")
+
+    override fun clearDNSCache() = Unit
+
+    override fun sendNotification(notification: BoxNotification) {
+        updateNotification(notification.body.ifBlank { notification.title })
+    }
+
+    override fun cancelNotification(identifier: String, typeID: Int) = Unit
+
+    override fun startNeighborMonitor(listener: NeighborUpdateListenerRef?) = Unit
+
+    override fun closeNeighborMonitor(listener: NeighborUpdateListenerRef?) {
+        listener?.close()
+    }
+
+    override fun registerMyInterface(name: String) = Unit
+
+    override fun usePlatformShell() = false
+
+    override fun checkPlatformShell() {
+        error("امکانات Shell در CCVPN پشتیبانی نمی‌شود")
+    }
+
+    override fun openShellSession(
+        user: PlatformUser,
+        command: String,
+        environ: List<String>,
+        term: String,
+        rows: Int,
+        cols: Int
+    ): ShellSession {
+        error("امکانات Shell در CCVPN پشتیبانی نمی‌شود")
+    }
+
+    override fun lookupUser(username: String): PlatformUser {
+        error("جست‌وجوی کاربر سیستم پشتیبانی نمی‌شود")
+    }
+
+    override fun lookupSFTPServer(): String {
+        error("SFTP پشتیبانی نمی‌شود")
+    }
+
+    override fun readSystemSSHHostKey(): String {
+        error("SSH پشتیبانی نمی‌شود")
+    }
+
+    override fun tailscaleHostname(): String = "${Build.MANUFACTURER} ${Build.MODEL}"
+
+    override fun usePlatformBridge() = false
+
+    override fun createBridge(options: BridgeOptions): BridgeSession {
+        error("Bridge پشتیبانی نمی‌شود")
+    }
+
+    override fun usePlatformAutoRedirect() = false
+
+    override fun createAutoRedirect(options: ByteArray, handler: AutoRedirectHandlerRef?): AutoRedirectSession {
+        error("Auto redirect پشتیبانی نمی‌شود")
+    }
+}
