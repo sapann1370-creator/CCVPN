@@ -80,6 +80,7 @@ fun CcVpnApp() {
     var selectedTab by remember { mutableStateOf(0) }
     var configs by remember { mutableStateOf(emptyList<CollectedConfig>()) }
     var storageReady by remember { mutableStateOf(false) }
+    var savingProfiles by remember { mutableStateOf(false) }
     LaunchedEffect(context) {
         configs = withContext(Dispatchers.IO) { ConfigStorage.load(context) }
         storageReady = true
@@ -131,9 +132,13 @@ fun CcVpnApp() {
         SingBoxConfigBuilder.build(imported)
         val updated = configs.filterNot { it.stableKey == imported.stableKey } + imported
         configs = updated
+        savingProfiles = true
         scope.launch(Dispatchers.IO) {
-            runCatching { ConfigStorage.save(context, updated) }
-                .onFailure { withContext(Dispatchers.Main) { collectMessage = "ذخیره‌سازی رمزنگاری‌شده ناموفق بود." } }
+            val saveResult = runCatching { ConfigStorage.save(context, updated) }
+            withContext(Dispatchers.Main) {
+                savingProfiles = false
+                if (saveResult.isFailure) collectMessage = "ذخیره‌سازی رمزنگاری‌شده ناموفق بود."
+            }
         }
         collectMessage = "پروفایل " + imported.protocol + " وارد شد؛ برای بررسی و رتبه‌بندی، آزمون اولیه و سپس آزمون واقعی تونل را اجرا کنید."
     }
@@ -327,7 +332,7 @@ fun CcVpnApp() {
         ) { padding ->
             when (selectedTab) {
                 0 -> HomeScreen(
-                    padding, configs, storageReady, collecting, collectMessage, auditing, auditMessage, connectionMessage,
+                    padding, configs, storageReady, savingProfiles, collecting, collectMessage, auditing, auditMessage, connectionMessage,
                     benchmarkMessage, benchmarking, onBenchmark = { startBenchmark() },
                     onImportProfile = { profileImportLauncher.launch(arrayOf("*/*")) },
                     onConnect = { startVpn() }, onDisconnect = { stopVpn() },
@@ -452,7 +457,7 @@ fun CcVpnApp() {
 }
 
 @Composable
-private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, storageReady: Boolean, collecting: Boolean, collectMessage: String, auditing: Boolean, auditMessage: String, connectionMessage: String, benchmarkMessage: String, benchmarking: Boolean, onBenchmark: () -> Unit, onImportProfile: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit, onCollect: () -> Unit, onAudit: () -> Unit) {
+private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, storageReady: Boolean, savingProfiles: Boolean, collecting: Boolean, collectMessage: String, auditing: Boolean, auditMessage: String, connectionMessage: String, benchmarkMessage: String, benchmarking: Boolean, onBenchmark: () -> Unit, onImportProfile: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit, onCollect: () -> Unit, onAudit: () -> Unit) {
     val bestServer = configs.filter { it.vpnWorking == true && it.vpnDownloadMbps != null && hasFreshVpnResult(it) }
         .maxByOrNull { it.vpnDownloadMbps ?: -1.0 }
     LazyColumn(
@@ -488,7 +493,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, s
         item {
             Surface(
                 onClick = onConnect,
-                enabled = storageReady && !benchmarking && !collecting && !auditing && configs.any { canAttemptVpn(it) },
+                enabled = storageReady && !savingProfiles && !benchmarking && !collecting && !auditing && configs.any { canAttemptVpn(it) },
                 shape = CircleShape,
                 color = Color(0xFF142B50),
                 border = androidx.compose.foundation.BorderStroke(3.dp, Blue),
@@ -528,7 +533,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, s
         item {
             Button(
                 onClick = onCollect,
-                enabled = storageReady && !collecting && !auditing && !benchmarking,
+                enabled = storageReady && !savingProfiles && !collecting && !auditing && !benchmarking,
                 modifier = Modifier.fillMaxWidth().height(54.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -545,7 +550,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, s
             Spacer(Modifier.height(12.dp))
             OutlinedButton(
                 onClick = onAudit,
-                enabled = storageReady && !auditing && !collecting && !benchmarking && configs.isNotEmpty(),
+                enabled = storageReady && !savingProfiles && !auditing && !collecting && !benchmarking && configs.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -558,7 +563,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, s
             Text("پاسخ ندادن TCP برای پروتکل‌های UDP مثل WireGuard، Hysteria2 و TUIC به معنی خرابی قطعی نیست؛ آزمون واقعی تونل معیار اصلی است.", color = Muted, fontSize = 10.sp)
         }
         item {
-            OutlinedButton(onClick = onImportProfile, enabled = storageReady && !collecting && !auditing && !benchmarking, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onImportProfile, enabled = storageReady && !savingProfiles && !collecting && !auditing && !benchmarking, modifier = Modifier.fillMaxWidth()) {
                 Text("وارد کردن فایل WireGuard / OpenVPN")
             }
         }
