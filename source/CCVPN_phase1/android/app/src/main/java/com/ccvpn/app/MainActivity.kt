@@ -449,7 +449,7 @@ fun CcVpnApp() {
 }
 
 @Composable
-private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, auditing: Boolean, auditMessage: String, connectionMessage: String, benchmarkMessage: String, benchmarking: Boolean, onBenchmark: () -> Unit, onImportProfile: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit, onCollect: () -> Unit, onAudit: () -> Unit) {
+private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, storageReady: Boolean, collecting: Boolean, collectMessage: String, auditing: Boolean, auditMessage: String, connectionMessage: String, benchmarkMessage: String, benchmarking: Boolean, onBenchmark: () -> Unit, onImportProfile: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit, onCollect: () -> Unit, onAudit: () -> Unit) {
     val bestServer = configs.filter { it.vpnWorking == true && it.vpnDownloadMbps != null && hasFreshVpnResult(it) }
         .maxByOrNull { it.vpnDownloadMbps ?: -1.0 }
     LazyColumn(
@@ -471,6 +471,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
                 Icon(Icons.Default.Settings, null, tint = Muted)
             }
         }
+        item { if (!storageReady) Text("در حال بارگذاری امن کانفیگ‌های ذخیره‌شده...", color = Muted, fontSize = 11.sp) }
         item { Spacer(Modifier.height(44.dp)) }
         item { Text("وضعیت اتصال", color = Muted, fontSize = 14.sp) }
         item {
@@ -484,7 +485,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
         item {
             Surface(
                 onClick = onConnect,
-                enabled = !benchmarking && configs.any { canAttemptVpn(it) },
+                enabled = storageReady && !benchmarking && configs.any { canAttemptVpn(it) },
                 shape = CircleShape,
                 color = Color(0xFF142B50),
                 border = androidx.compose.foundation.BorderStroke(3.dp, Blue),
@@ -524,7 +525,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
         item {
             Button(
                 onClick = onCollect,
-                enabled = !collecting,
+                enabled = storageReady && !collecting,
                 modifier = Modifier.fillMaxWidth().height(54.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -541,7 +542,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
             Spacer(Modifier.height(12.dp))
             OutlinedButton(
                 onClick = onAudit,
-                enabled = !auditing && !collecting && configs.isNotEmpty(),
+                enabled = storageReady && !auditing && !collecting && configs.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -554,12 +555,12 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
             Text("پاسخ ندادن TCP برای پروتکل‌های UDP مثل WireGuard، Hysteria2 و TUIC به معنی خرابی قطعی نیست؛ آزمون واقعی تونل معیار اصلی است.", color = Muted, fontSize = 10.sp)
         }
         item {
-            OutlinedButton(onClick = onImportProfile, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onImportProfile, enabled = storageReady, modifier = Modifier.fillMaxWidth()) {
                 Text("وارد کردن فایل WireGuard / OpenVPN")
             }
         }
         item {
-            OutlinedButton(onClick = onBenchmark, enabled = !benchmarking && !collecting && !auditing && configs.any { canAttemptVpn(it) }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onBenchmark, enabled = storageReady && !benchmarking && !collecting && !auditing && configs.any { canAttemptVpn(it) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Speed, null)
                 Spacer(Modifier.width(8.dp))
                 Text(if (benchmarking) "در حال آزمون واقعی سرورها..." else "آزمون واقعی سرعت تا ۱۰۰ سرور")
