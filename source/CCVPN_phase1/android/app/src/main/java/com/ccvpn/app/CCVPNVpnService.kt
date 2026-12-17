@@ -71,6 +71,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     @Volatile private var commandServer: CommandServer? = null
     @Volatile private var activeConfig: String? = null
     @Volatile private var tunnelDescriptor: android.os.ParcelFileDescriptor? = null
+    private val tunnelDescriptorLock = Any()
     @Volatile private var defaultInterfaceListener: InterfaceUpdateListenerRef? = null
     @Volatile private var defaultNetworkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -126,8 +127,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun onDestroy() {
         serviceScope.cancel()
         closeDefaultInterfaceMonitor(defaultInterfaceListener)
-        tunnelDescriptor?.close()
-        tunnelDescriptor = null
+        closeTunnelDescriptor()
         commandServer?.let { server ->
             runCatching { server.closeService() }
             runCatching { server.goClose() }
@@ -136,11 +136,17 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         super.onDestroy()
     }
 
+    private fun closeTunnelDescriptor() {
+        val descriptor = synchronized(tunnelDescriptorLock) {
+            tunnelDescriptor.also { tunnelDescriptor = null }
+        }
+        runCatching { descriptor?.close() }
+    }
+
     private fun stopTunnel() {
         serviceScope.launch {
             closeCommandServer()
-            tunnelDescriptor?.close()
-            tunnelDescriptor = null
+            closeTunnelDescriptor()
             closeDefaultInterfaceMonitor(defaultInterfaceListener)
             activeConfig = null
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -368,8 +374,10 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         }
 
         val descriptor = builder.establish() ?: error("ساخت رابط TUN ناموفق بود")
-        tunnelDescriptor?.close()
-        tunnelDescriptor = descriptor
+        val previousDescriptor = synchronized(tunnelDescriptorLock) {
+            tunnelDescriptor.also { tunnelDescriptor = descriptor }
+        }
+        runCatching { previousDescriptor?.close() }
         return descriptor.fd
     }
 
