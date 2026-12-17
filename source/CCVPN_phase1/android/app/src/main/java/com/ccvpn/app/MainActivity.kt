@@ -219,11 +219,37 @@ fun CcVpnApp() {
         pendingConfig = null
         pendingBenchmark = null
     }
+    fun connectToServer(candidate: CollectedConfig, preparedConfig: String? = null) {
+        val config = preparedConfig ?: runCatching { SingBoxConfigBuilder.build(candidate) }.getOrElse {
+            connectionMessage = "ساخت تنظیمات این سرور ناموفق بود."
+            return
+        }
+        try {
+            pendingConfig = config
+            val permissionIntent = VpnService.prepare(context)
+            if (permissionIntent == null) {
+                val intent = Intent(context, CCVPNVpnService::class.java).apply {
+                    action = CCVPNVpnService.ACTION_START
+                    putExtra(CCVPNVpnService.EXTRA_CONFIG, config)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+                connectionMessage = "درخواست اتصال به " + candidate.remark + " ارسال شد."
+                pendingConfig = null
+            } else {
+                vpnPermissionLauncher.launch(permissionIntent)
+            }
+        } catch (error: Exception) {
+            pendingConfig = null
+            connectionMessage = "شروع اتصال ناموفق بود (" + error.javaClass.simpleName + ")"
+        }
+    }
+
     fun startVpn() {
         val candidates = configs.filter { canAttemptVpn(it) }
         val ordered = (candidates.filter { it.vpnWorking == true && it.vpnDownloadMbps != null && hasFreshVpnResult(it) }
             .sortedByDescending { it.vpnDownloadMbps ?: -1.0 } +
-            candidates.filter { it.vpnWorking != true || !hasFreshVpnResult(it) }.sortedBy { it.tcpLatencyMs ?: Long.MAX_VALUE })
+            candidates.filter { it.vpnWorking != true || !hasFreshVpnResult(it) }
+                .sortedBy { it.tcpLatencyMs ?: Long.MAX_VALUE })
             .distinctBy { it.stableKey }
         var prepared: Pair<CollectedConfig, String>? = null
         for (item in ordered) {
@@ -239,24 +265,7 @@ fun CcVpnApp() {
             connectionMessage = "هیچ کانفیگ پشتیبانی‌شده‌ای برای اتصال معتبر نیست."
             return
         }
-        try {
-            pendingConfig = config
-            val permissionIntent = VpnService.prepare(context)
-            if (permissionIntent == null) {
-                val intent = Intent(context, CCVPNVpnService::class.java).apply {
-                    action = CCVPNVpnService.ACTION_START
-                    putExtra(CCVPNVpnService.EXTRA_CONFIG, config)
-                }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
-                connectionMessage = "درخواست اتصال به ${candidate.remark} ارسال شد."
-                pendingConfig = null
-            } else {
-                vpnPermissionLauncher.launch(permissionIntent)
-            }
-        } catch (error: Exception) {
-            pendingConfig = null
-            connectionMessage = "ساخت تنظیمات اتصال ناموفق بود: ${error.message ?: "کانفیگ نامعتبر"}"
-        }
+        connectToServer(candidate, config)
     }
     fun startBenchmark() {
         val supported = configs.filter { canAttemptVpn(it) }
@@ -407,7 +416,7 @@ fun CcVpnApp() {
                     }
                 )
                 1 -> CountriesScreen(padding, configs)
-                2 -> TopScreen(padding, configs)
+                2 -> TopScreen(padding, configs, storageReady && !savingProfiles && !collecting && !auditing && !benchmarking) { selected -> connectToServer(selected) }
                 else -> SettingsScreen(padding, libboxReadyState, libboxInitErrorState)
             }
             pendingOpenVpn?.let { profile ->
@@ -671,7 +680,7 @@ private fun CountriesScreen(padding: PaddingValues, configs: List<CollectedConfi
 }
 
 @Composable
-private fun TopScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
+private fun TopScreen(padding: PaddingValues, configs: List<CollectedConfig>, canConnect: Boolean, onConnect: (CollectedConfig) -> Unit) {
     val ranked = configs.filter { it.vpnWorking == true && it.vpnDownloadMbps != null && hasFreshVpnResult(it) }
         .sortedByDescending { it.vpnDownloadMbps ?: -1.0 }
         .take(100)
@@ -728,6 +737,10 @@ private fun TopScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
                             Text("${config.protocol} · ${config.countryName ?: config.countryCode ?: "کشور نامشخص"}", color = Muted, fontSize = 11.sp)
                             Text("${config.host}:${config.port} · ${"%.2f".format(java.util.Locale.US, config.vpnDownloadMbps ?: 0.0)} Mbps", color = Green, fontSize = 12.sp)
                             Text("پاسخ آزمون: ${config.vpnLatencyMs ?: "--"} ms", color = Muted, fontSize = 10.sp)
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedButton(onClick = { onConnect(config) }, enabled = canConnect, modifier = Modifier.fillMaxWidth()) {
+                                Text("اتصال به این سرور")
+                            }
                         }
                     }
                 }
