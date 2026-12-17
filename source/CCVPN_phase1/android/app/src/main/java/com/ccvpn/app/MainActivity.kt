@@ -504,7 +504,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, s
         item {
             Text(connectionMessage, color = Muted, fontSize = 11.sp)
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) { Text("قطع اتصال") }
+            OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) { Text(if (benchmarking) "توقف آزمون و قطع اتصال" else "قطع اتصال") }
         }
         item { Spacer(Modifier.height(20.dp)) }
         item {
