@@ -51,7 +51,15 @@ object VpnProfileImporter {
         require(!Regex("(?im)^\\s*auth-user-pass(?:\\s+.*)?$").containsMatchIn(content)) {
             "این پروفایل OpenVPN به نام‌کاربری/رمز خارجی نیاز دارد؛ ورود اطلاعات حساب هنوز در برنامه فعال نیست"
         }
-        val remotes = Regex("(?im)^\\s*remote\\s+(\\S+)(?:\\s+(\\d+))?(?:\\s+(udp6?|tcp-client|tcp|tcp4|tcp6))?.*$")
+        require(!Regex("(?im)^\\s*pkcs12\\s+").containsMatchIn(content)) {
+            "فایل PKCS#12 خارجی هنوز در واردکننده OpenVPN پشتیبانی نمی‌شود"
+        }
+        listOf("ca", "cert", "key", "tls-auth", "tls-crypt", "tls-crypt-v2").forEach { name ->
+            val externalReference = Regex("(?im)^\\s*" + Regex.escape(name) + "\\s+").containsMatchIn(content)
+            val inlineBlock = Regex("(?is)<" + Regex.escape(name) + ">.*?</" + Regex.escape(name) + ">").containsMatchIn(content)
+            require(!externalReference || inlineBlock) { "فایل جانبی $name باید داخل خود پروفایل قرار داشته باشد" }
+        }
+                val remotes = Regex("(?im)^\\s*remote\\s+(\\S+)(?:\\s+(\\d+))?(?:\\s+(udp6?|tcp-client|tcp|tcp4|tcp6))?.*$")
             .findAll(content).toList()
         require(remotes.isNotEmpty()) { "نشانی remote در پروفایل OpenVPN موجود نیست" }
         val first = remotes.first()
