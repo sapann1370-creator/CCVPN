@@ -18,7 +18,7 @@ object SingBoxConfigBuilder {
     fun build(config: CollectedConfig): String {
         require(supports(config)) { "این پروتکل فعلاً پشتیبانی نمی‌شود" }
         if (config.protocol.equals("WIREGUARD", true)) return SingBoxEndpointProfiles.buildWireGuard(config.uri)
-        if (config.protocol.equals("OPENVPN", true)) return SingBoxEndpointProfiles.buildOpenVpn(config.uri)
+        if (config.protocol.equals("OPENVPN", true)) return SingBoxEndpointProfiles.buildOpenVpn(config.uri, config.authUsername, config.authPassword)
         val outbound = when (config.protocol.uppercase()) {
             "VLESS" -> vless(config.uri)
             "VMESS" -> vmess(config.uri)
