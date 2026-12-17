@@ -236,6 +236,7 @@ fun CcVpnApp() {
                 connectionMessage = "درخواست اتصال به " + candidate.remark + " ارسال شد."
                 pendingConfig = null
             } else {
+                connectionMessage = "در انتظار تأیید مجوز اتصال VPN..."
                 vpnPermissionLauncher.launch(permissionIntent)
             }
         } catch (error: Exception) {
