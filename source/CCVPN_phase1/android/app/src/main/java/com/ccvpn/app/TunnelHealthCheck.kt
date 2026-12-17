@@ -49,16 +49,13 @@ object TunnelHealthCheck {
                     if (received > expectedBytes + 64 * 1024) {
                         error("حجم پاسخ آزمون سرعت بیش از حد مجاز است")
                     }
-                    if (received > expectedBytes + 64 * 1024) {
-                        error("حجم پاسخ آزمون بیش از حد مجاز است")
-                    }
                 }
             }
         } finally {
             connection.disconnect()
         }
+        require(received >= expectedBytes) { "داده دریافتی آزمون سرعت ناقص بود: $received از $expectedBytes بایت" }
         val elapsedSeconds = ((System.nanoTime() - started) / 1_000_000_000.0).coerceAtLeast(0.001)
-        require(received > 0) { "داده‌ای از مسیر VPN دریافت نشد" }
         val mbps = received * 8.0 / elapsedSeconds / 1_000_000.0
         TunnelHealthResult(exitIp, latency, mbps, received)
     }
