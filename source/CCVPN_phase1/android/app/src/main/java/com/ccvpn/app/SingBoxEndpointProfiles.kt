@@ -65,8 +65,10 @@ object SingBoxEndpointProfiles {
         remoteValues.forEach { value ->
             val parts = value.split(Regex("\\s+"))
             val host = parts.getOrNull(0).orEmpty()
-            val port = parts.getOrNull(1)?.toIntOrNull() ?: 1194
-            val protocol = parts.getOrNull(2)?.lowercase() ?: globalProtocol
+            val second = parts.getOrNull(1)
+            val port = second?.toIntOrNull() ?: 1194
+            val protocol = if (second != null && second.toIntOrNull() == null) second.lowercase()
+                else parts.getOrNull(2)?.lowercase() ?: globalProtocol
             require(host.isNotBlank() && port in 1..65535) { "نشانی سرور OpenVPN نامعتبر است" }
             servers.put(
                 JSONObject()
