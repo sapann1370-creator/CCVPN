@@ -97,7 +97,12 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 server.start()
                 commandServer = server
                 server.startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
-                updateNotification("اتصال VPN برقرار شد")
+                val tunnelTest = runCatching { TunnelHealthCheck.run() }.getOrNull()
+                if (tunnelTest != null) {
+                    updateNotification("تونل پاسخ داد · ${tunnelTest.downloadMbps.toInt()} Mbps · ${tunnelTest.exitIp}")
+                } else {
+                    updateNotification("سرویس شروع شد؛ آزمون اینترنت از داخل تونل ناموفق بود")
+                }
             } catch (error: Throwable) {
                 Log.e(TAG, "VPN start failed", error)
                 updateNotification("اتصال ناموفق: ${error.message ?: "خطای ناشناخته"}")
