@@ -22,7 +22,7 @@ import java.net.URLEncoder
  */
 object ServerDiagnostics {
     private const val GEO_PREFS = "ccvpn_geo_cache"
-    private const val GEO_LOOKUP_LIMIT_PER_RUN = 30
+    private const val GEO_LOOKUP_LIMIT_PER_RUN = 100
     private const val TCP_TIMEOUT_MS = 2500
 
     suspend fun audit(context: Context, configs: List<CollectedConfig>): List<CollectedConfig> =
