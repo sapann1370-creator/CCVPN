@@ -17,7 +17,7 @@ data class TunnelHealthResult(
  * Since their sockets are not protected(), Android routes them through the VPN TUN.
  */
 object TunnelHealthCheck {
-    suspend fun run(): TunnelHealthResult = withContext(Dispatchers.IO) {
+    suspend fun run(downloadBytes: Long = 1024L * 1024L): TunnelHealthResult = withContext(Dispatchers.IO) {
         val traceStart = System.nanoTime()
         val trace = request("https://www.cloudflare.com/cdn-cgi/trace", 7_000, 7_000)
         val traceText = trace.first
@@ -29,7 +29,7 @@ object TunnelHealthCheck {
             .orEmpty()
         require(exitIp.isNotBlank()) { "پاسخ IP خروجی از مسیر VPN دریافت نشد" }
 
-        val expectedBytes = 5L * 1024 * 1024
+        val expectedBytes = downloadBytes.coerceIn(256L * 1024L, 5L * 1024L * 1024L)
         val connection = URL("https://speed.cloudflare.com/__down?bytes=$expectedBytes")
             .openConnection() as HttpURLConnection
         connection.connectTimeout = 8_000
