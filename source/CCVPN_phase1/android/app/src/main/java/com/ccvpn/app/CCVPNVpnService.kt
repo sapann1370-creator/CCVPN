@@ -166,8 +166,8 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     private suspend fun ensureCommandServer() {
-        if (!CCVPNApplication.libboxReady) {
-            error(CCVPNApplication.libboxInitError ?: "هسته sing-box آماده نیست")
+        if (!CCVPNApplication.awaitLibboxReady()) {
+            error(CCVPNApplication.libboxInitError ?: "راه‌اندازی هسته sing-box ناموفق بود")
         }
         if (commandServer != null) return
         val server = checkNotNull(newCommandServer(this, this)) {
