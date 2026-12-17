@@ -30,7 +30,11 @@ data class CollectedConfig(
     val countryName: String? = null,
     val tcpLatencyMs: Long? = null,
     val tcpReachable: Boolean? = null,
-    val lastTestAt: Long? = null
+    val lastTestAt: Long? = null,
+    val vpnLatencyMs: Long? = null,
+    val vpnDownloadMbps: Double? = null,
+    val vpnWorking: Boolean? = null,
+    val vpnTestedAt: Long? = null
 )
 
 data class CollectionReport(val configs: List<CollectedConfig>, val successfulSources: Int, val failedSources: Int, val emptySources: Int)
