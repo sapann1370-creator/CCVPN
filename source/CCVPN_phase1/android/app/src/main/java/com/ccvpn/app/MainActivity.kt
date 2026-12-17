@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -297,6 +298,8 @@ fun CcVpnApp() {
                                 } else {
                                     collectMessage = "کانفیگ تازه‌ای پیدا نشد | منابع موفق: ${report.successfulSources} | ناموفق: ${report.failedSources}؛ فهرست قبلی حفظ شد."
                                 }
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
                             } catch (_: Exception) {
                                 collectMessage = "دریافت ناموفق بود؛ اتصال اینترنت را بررسی کنید."
                             } finally {
@@ -315,6 +318,8 @@ fun CcVpnApp() {
                                 val reachable = checked.count { it.tcpReachable == true }
                                 val countries = checked.count { !it.countryCode.isNullOrBlank() }
                                 auditMessage = "بررسی شد: ${checked.size} | پاسخ TCP: $reachable | دارای کد کشور: $countries | سرعت دانلود VPN هنوز اندازه‌گیری نشده است."
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
                             } catch (_: Exception) {
                                 auditMessage = "بررسی سرورها کامل نشد؛ اتصال اینترنت را بررسی کنید."
                             } finally {
