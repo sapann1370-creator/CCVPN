@@ -62,11 +62,14 @@ object ConfigStorage {
     fun load(context: Context): List<CollectedConfig> {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val encrypted = prefs.getString(KEY_ITEMS_ENCRYPTED, null)
-        val raw = if (!encrypted.isNullOrBlank()) {
-            decrypt(encrypted)
-        } else {
-            val legacy = prefs.getString(KEY_ITEMS_LEGACY, null) ?: return emptyList()
-            legacy
+        val raw = try {
+            if (!encrypted.isNullOrBlank()) {
+                decrypt(encrypted)
+            } else {
+                prefs.getString(KEY_ITEMS_LEGACY, null) ?: return emptyList()
+            }
+        } catch (_: Exception) {
+            return emptyList()
         }
 
         val parsed = try {
