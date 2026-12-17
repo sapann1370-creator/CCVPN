@@ -373,7 +373,7 @@ fun CcVpnApp() {
                             try {
                                 val checked = ServerDiagnostics.audit(context, configs)
                                 configs = checked
-                                ConfigStorage.save(context, checked)
+                                withContext(Dispatchers.IO) { ConfigStorage.save(context, checked) }
                                 val reachable = checked.count { it.tcpReachable == true }
                                 val countries = checked.count { !it.countryCode.isNullOrBlank() }
                                 auditMessage = "بررسی شد: ${checked.size} | پاسخ TCP: $reachable | دارای کد کشور: $countries | سرعت دانلود VPN هنوز اندازه‌گیری نشده است."
