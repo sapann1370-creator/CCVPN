@@ -227,8 +227,24 @@ fun CcVpnApp() {
                             try {
                                 val report = ConfigCollector.collect()
                                 if (report.configs.isNotEmpty()) {
-                                    configs = report.configs
-                                    ConfigStorage.save(context, report.configs)
+                                    val previous = configs.associateBy { it.stableKey }
+                                    val merged = report.configs.map { fresh ->
+                                        val old = previous[fresh.stableKey] ?: return@map fresh
+                                        fresh.copy(
+                                            ipAddress = old.ipAddress,
+                                            countryName = old.countryName,
+                                            countryCode = old.countryCode ?: fresh.countryCode,
+                                            tcpLatencyMs = old.tcpLatencyMs,
+                                            tcpReachable = old.tcpReachable,
+                                            lastTestAt = old.lastTestAt,
+                                            vpnLatencyMs = old.vpnLatencyMs,
+                                            vpnDownloadMbps = old.vpnDownloadMbps,
+                                            vpnWorking = old.vpnWorking,
+                                            vpnTestedAt = old.vpnTestedAt
+                                        )
+                                    }
+                                    configs = merged
+                                    ConfigStorage.save(context, merged)
                                     collectMessage = "${report.configs.size} کانفیگ ذخیره شد | منابع موفق: ${report.successfulSources} | ناموفق: ${report.failedSources} | بدون کانفیگ: ${report.emptySources}؛ هنوز تست نشده‌اند."
                                 } else {
                                     collectMessage = "کانفیگ تازه‌ای پیدا نشد | منابع موفق: ${report.successfulSources} | ناموفق: ${report.failedSources}؛ فهرست قبلی حفظ شد."
@@ -269,6 +285,8 @@ fun CcVpnApp() {
 
 @Composable
 private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, auditing: Boolean, auditMessage: String, connectionMessage: String, benchmarkMessage: String, benchmarking: Boolean, onBenchmark: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit, onCollect: () -> Unit, onAudit: () -> Unit) {
+    val bestServer = configs.filter { it.vpnWorking == true && it.vpnDownloadMbps != null }
+        .maxByOrNull { it.vpnDownloadMbps ?: -1.0 }
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -322,8 +340,8 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
         item { Spacer(Modifier.height(20.dp)) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                MetricCard("پینگ", "-- ms", Modifier.weight(1f))
-                MetricCard("سرعت دانلود", "-- Mbps", Modifier.weight(1f))
+                MetricCard("پاسخ آزمون", "${bestServer?.vpnLatencyMs?.toString() ?: "--"} ms", Modifier.weight(1f))
+                MetricCard("سرعت دانلود", "${bestServer?.vpnDownloadMbps?.let { "%.2f".format(java.util.Locale.US, it) } ?: "--"} Mbps", Modifier.weight(1f))
             }
         }
         item { Spacer(Modifier.height(14.dp)) }
@@ -332,8 +350,8 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     Text("بهترین سرور", color = Muted, fontSize = 12.sp)
                     Spacer(Modifier.height(8.dp))
-                    Text("هنوز سروری انتخاب نشده", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text("پس از جمع‌آوری و تست نمایش داده می‌شود", color = Muted, fontSize = 11.sp)
+                    Text(bestServer?.remark ?: "هنوز سروری آزمون موفق نداشته است", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text(bestServer?.let { "${it.countryName ?: it.countryCode ?: "کشور نامشخص"} · ${"%.2f".format(java.util.Locale.US, it.vpnDownloadMbps ?: 0.0)} Mbps" } ?: "پس از آزمون واقعی تونل نمایش داده می‌شود", color = Muted, fontSize = 11.sp)
                 }
             }
         }
