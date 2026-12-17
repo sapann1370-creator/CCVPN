@@ -55,6 +55,9 @@ object VpnProfileImporter {
         require(!Regex("(?im)^\\s*pkcs12\\s+").containsMatchIn(content)) {
             "فایل PKCS#12 خارجی هنوز در واردکننده OpenVPN پشتیبانی نمی‌شود"
         }
+        require(!Regex("(?im)^\\s*(crl-verify|tls-verify)\\s+").containsMatchIn(content)) {
+            "دستور بررسی CRL یا اسکریپت TLS در OpenVPN فعلاً پشتیبانی نمی‌شود"
+        }
         listOf("ca", "cert", "key", "tls-auth", "tls-crypt", "tls-crypt-v2").forEach { name ->
             val externalReference = Regex("(?im)^\\s*" + Regex.escape(name) + "\\s+").containsMatchIn(content)
             val inlineBlock = Regex("(?is)<" + Regex.escape(name) + ">.*?</" + Regex.escape(name) + ">").containsMatchIn(content)
