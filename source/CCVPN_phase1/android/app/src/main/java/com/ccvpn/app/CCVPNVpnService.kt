@@ -5,9 +5,13 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.IBinder
+import android.os.Process
+import android.system.OsConstants
 import android.util.Log
 import io.nekohasekai.libbox.AutoRedirectHandlerRef
 import io.nekohasekai.libbox.AutoRedirectSession
@@ -18,6 +22,7 @@ import io.nekohasekai.libbox.CommandServerHandler
 import io.nekohasekai.libbox.ConnectionOwner
 import io.nekohasekai.libbox.DNSModeDisabled
 import io.nekohasekai.libbox.InterfaceUpdateListenerRef
+import io.nekohasekai.libbox.NetworkInterface as LibboxNetworkInterface
 import io.nekohasekai.libbox.LocalDNSTransport
 import io.nekohasekai.libbox.NeighborUpdateListenerRef
 import io.nekohasekai.libbox.Notification as BoxNotification
@@ -34,7 +39,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import java.net.InetAddress
+import java.net.Inet6Address
+import java.net.InetSocketAddress
+import java.net.NetworkInterface as JavaNetworkInterface
 
 /**
  * Minimal Android VpnService adapter for sing-box.
@@ -239,15 +246,82 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         sourcePort: Int,
         destinationAddress: String,
         destinationPort: Int
-    ) = ConnectionOwner(-1, "", "", emptyList(), emptyList())
+    ): ConnectionOwner {
+        val uid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                getSystemService(ConnectivityManager::class.java).getConnectionOwnerUid(
+                    ipProtocol,
+                    InetSocketAddress(sourceAddress, sourcePort),
+                    InetSocketAddress(destinationAddress, destinationPort)
+                )
+            }.getOrDefault(Process.INVALID_UID)
+        } else Process.INVALID_UID
+        val packages = if (uid != Process.INVALID_UID) packageManager.getPackagesForUid(uid)?.toList().orEmpty() else emptyList()
+        return ConnectionOwner(uid, packages.firstOrNull() ?: "", "", emptyList(), packages)
+    }
 
-    override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListenerRef?) = Unit
+    override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListenerRef?) {
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        val network = connectivity.activeNetwork ?: return
+        val link = connectivity.getLinkProperties(network) ?: return
+        val capabilities = connectivity.getNetworkCapabilities(network) ?: return
+        val name = link.interfaceName ?: return
+        val index = runCatching { JavaNetworkInterface.getByName(name)?.index ?: 0 }.getOrDefault(0)
+        listener?.updateDefaultInterface(
+            name,
+            index,
+            !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
+            false
+        )
+    }
 
     override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListenerRef?) {
         listener?.close()
     }
 
-    override fun getInterfaces() = emptyList<io.nekohasekai.libbox.NetworkInterface>()
+    override fun getInterfaces(): List<LibboxNetworkInterface> {
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        val interfaces = mutableListOf<LibboxNetworkInterface>()
+        for (network in connectivity.allNetworks) {
+            val link = connectivity.getLinkProperties(network) ?: continue
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: continue
+            val name = link.interfaceName ?: continue
+            val systemInterface = JavaNetworkInterface.getByName(name) ?: continue
+            val addresses = systemInterface.interfaceAddresses.mapNotNull { item ->
+                val address = item.address.hostAddress ?: return@mapNotNull null
+                val normalized = if (item.address is Inet6Address) item.address.hostAddress.substringBefore('%') else address
+                "$normalized/${item.networkPrefixLength}"
+            }
+            val type = when {
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 1
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 2
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 3
+                else -> 0
+            }
+            val flags = if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+                OsConstants.IFF_UP or OsConstants.IFF_RUNNING
+            } else 0
+            val gateways = link.routes
+                .filter { it.destination.prefixLength == 0 }
+                .mapNotNull { it.gateway?.hostAddress }
+                .filter { it.isNotBlank() }
+            interfaces.add(
+                LibboxNetworkInterface(
+                    index = systemInterface.index,
+                    mtu = runCatching { systemInterface.mtu }.getOrDefault(0),
+                    name = name,
+                    addresses = addresses,
+                    flags = flags,
+                    type = type,
+                    dnsServer = link.dnsServers.mapNotNull { it.hostAddress },
+                    dnsSearchDomain = link.domains?.split(Regex("[,\\s]+"))?.filter { it.isNotBlank() }.orEmpty(),
+                    gateway = gateways,
+                    metered = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                )
+            )
+        }
+        return interfaces
+    }
 
     override fun underNetworkExtension() = false
 
