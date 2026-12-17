@@ -528,7 +528,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, s
         item {
             Button(
                 onClick = onCollect,
-                enabled = storageReady && !collecting,
+                enabled = storageReady && !collecting && !auditing && !benchmarking,
                 modifier = Modifier.fillMaxWidth().height(54.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -545,7 +545,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, s
             Spacer(Modifier.height(12.dp))
             OutlinedButton(
                 onClick = onAudit,
-                enabled = storageReady && !auditing && !collecting && configs.isNotEmpty(),
+                enabled = storageReady && !auditing && !collecting && !benchmarking && configs.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
@@ -558,7 +558,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, s
             Text("پاسخ ندادن TCP برای پروتکل‌های UDP مثل WireGuard، Hysteria2 و TUIC به معنی خرابی قطعی نیست؛ آزمون واقعی تونل معیار اصلی است.", color = Muted, fontSize = 10.sp)
         }
         item {
-            OutlinedButton(onClick = onImportProfile, enabled = storageReady, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onImportProfile, enabled = storageReady && !collecting && !auditing && !benchmarking, modifier = Modifier.fillMaxWidth()) {
                 Text("وارد کردن فایل WireGuard / OpenVPN")
             }
         }
