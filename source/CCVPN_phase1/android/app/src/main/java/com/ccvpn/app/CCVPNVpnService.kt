@@ -223,6 +223,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                     throw cancelled
                 } catch (error: Exception) {
                     Log.w(TAG, "Final VPN recheck failed for " + candidate.second.take(24) + " (" + error.javaClass.simpleName + ")")
+                    updateStoredBenchmark(candidate.second, null, false)
                 }
             }
             val chosen = selected ?: error("هیچ‌کدام از سرورها آزمون نهایی تونل را نگذرانند")
