@@ -276,8 +276,10 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             }
             val chosen = selected ?: error("هیچ‌کدام از سرورها آزمون نهایی تونل را نگذرانند")
             val confirmed = finalResult ?: error("آزمون نهایی نتیجه‌ای نداشت")
+            ensureOperationCurrent(operationToken)
             benchmarkConfigs = applyBenchmarkResult(benchmarkConfigs, chosen.second, confirmed, true)
             ConfigStorage.save(this, benchmarkConfigs)
+            ensureOperationCurrent(operationToken)
             publishConnectionStatus("بهترین سرور انتخاب شد · " + confirmed.downloadMbps.toInt() + " Mbps")
             completed = true
             val speedLabel = "%.2f".format(java.util.Locale.US, confirmed.downloadMbps)
@@ -287,7 +289,12 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون توسط کاربر متوقف شد."))
             throw cancelled
         } catch (error: Throwable) {
-            ensureOperationCurrent(operationToken)
+            if (operationGeneration.get() != operationToken) {
+                runCatching { ConfigStorage.save(this, benchmarkConfigs) }
+                sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName)
+                    .putExtra("message", "آزمون با شروع عملیات جدید متوقف شد."))
+                throw CancellationException("VPN benchmark was superseded")
+            }
             runCatching { ConfigStorage.save(this, benchmarkConfigs) }
             Log.e(TAG, "VPN benchmark failed (${error.javaClass.simpleName})")
             val failure = "آزمون سرعت ناموفق (" + error.javaClass.simpleName + ")"
