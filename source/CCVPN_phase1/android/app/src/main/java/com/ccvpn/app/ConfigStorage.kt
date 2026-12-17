@@ -61,63 +61,89 @@ object ConfigStorage {
             .apply()
     }
 
-    fun load(context: Context): List<CollectedConfig> {
-        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val encrypted = prefs.getString(KEY_ITEMS_ENCRYPTED, null)
-        val raw = try {
-            if (!encrypted.isNullOrBlank()) {
-                decrypt(encrypted)
-            } else {
-                prefs.getString(KEY_ITEMS_LEGACY, null) ?: return emptyList()
-val parsed: List<CollectedConfig> = try {
-        } catch (_: Exception) {
-buildList<CollectedConfig> {
-        }
 
-        val parsed = try {
-            val array = JSONArray(raw)
-            buildList {
-                for (index in 0 until array.length()) {
-                    val item = array.optJSONObject(index) ?: continue
-                    val host = item.optString("host").removePrefix("[").removeSuffix("]").takeIf { it.isNotBlank() } ?: continue
-                    val port = item.optInt("port", -1).takeIf { it in 1..65535 } ?: continue
-                    val country = item.optString("countryCode")
-                        .takeIf { it.isNotBlank() && it != "null" }
-                    add(
-                        CollectedConfig(
-                            id = item.optString("id", host),
-                            uri = item.optString("uri"),
-                            protocol = item.optString("protocol", "UNKNOWN"),
-                            host = host,
-                            port = port,
-                            remark = item.optString("remark", host),
-                            countryCode = country,
-                            source = item.optString("source"),
-                            ipAddress = item.optString("ipAddress").takeIf { it.isNotBlank() && it != "null" },
-                            countryName = item.optString("countryName").takeIf { it.isNotBlank() && it != "null" },
-                            tcpLatencyMs = if (item.isNull("tcpLatencyMs")) null else item.optLong("tcpLatencyMs"),
-                            tcpReachable = if (item.isNull("tcpReachable")) null else item.optBoolean("tcpReachable"),
-                            lastTestAt = if (item.isNull("lastTestAt")) null else item.optLong("lastTestAt"),
-                            vpnLatencyMs = if (item.isNull("vpnLatencyMs")) null else item.optLong("vpnLatencyMs"),
-                            vpnDownloadMbps = if (item.isNull("vpnDownloadMbps")) null else item.optDouble("vpnDownloadMbps"),
-                            vpnWorking = if (item.isNull("vpnWorking")) null else item.optBoolean("vpnWorking"),
-                            vpnTestedAt = if (item.isNull("vpnTestedAt")) null else item.optLong("vpnTestedAt"),
-                            authUsername = item.optString("authUsername").takeIf { it.isNotBlank() && it != "null" },
-                            authPassword = item.optString("authPassword").takeIf { it.isNotBlank() && it != "null" }
-                        )
-                    )
-                }
-            }
-        } catch (_: Exception) {
-            return emptyList()
-        }
+fun load(context: Context): List<CollectedConfig> {
+    val prefs = context.applicationContext.getSharedPreferences(
+        PREFS,
+        Context.MODE_PRIVATE
+    )
 
-        // Migrate older unencrypted records once, then remove the plaintext preference.
-        if (encrypted.isNullOrBlank() && parsed.isNotEmpty()) {
-            save(context, parsed)
+    val encrypted = prefs.getString(KEY_ITEMS_ENCRYPTED, null)
+
+    val raw: String = try {
+        if (!encrypted.isNullOrBlank()) {
+            decrypt(encrypted)
+        } else {
+            prefs.getString(KEY_ITEMS_LEGACY, null) ?: return emptyList()
         }
-        return parsed
+    } catch (_: Exception) {
+        return emptyList()
     }
+
+    val parsed: List<CollectedConfig> = try {
+        val array = JSONArray(raw)
+
+        buildList<CollectedConfig> {
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+
+                val host = item.optString("host")
+                    .removePrefix("[")
+                    .removeSuffix("]")
+                    .takeIf { it.isNotBlank() } ?: continue
+
+                val port = item.optInt("port", -1)
+                    .takeIf { it in 1..65535 } ?: continue
+
+                val country = item.optString("countryCode")
+                    .takeIf { it.isNotBlank() && it != "null" }
+
+                add(
+                    CollectedConfig(
+                        id = item.optString("id", host),
+                        uri = item.optString("uri"),
+                        protocol = item.optString("protocol", "UNKNOWN"),
+                        host = host,
+                        port = port,
+                        remark = item.optString("remark", host),
+                        countryCode = country,
+                        source = item.optString("source"),
+                        ipAddress = item.optString("ipAddress")
+                            .takeIf { it.isNotBlank() && it != "null" },
+                        countryName = item.optString("countryName")
+                            .takeIf { it.isNotBlank() && it != "null" },
+                        tcpLatencyMs = if (item.isNull("tcpLatencyMs")) null
+                            else item.optLong("tcpLatencyMs"),
+                        tcpReachable = if (item.isNull("tcpReachable")) null
+                            else item.optBoolean("tcpReachable"),
+                        lastTestAt = if (item.isNull("lastTestAt")) null
+                            else item.optLong("lastTestAt"),
+                        vpnLatencyMs = if (item.isNull("vpnLatencyMs")) null
+                            else item.optLong("vpnLatencyMs"),
+                        vpnDownloadMbps = if (item.isNull("vpnDownloadMbps")) null
+                            else item.optDouble("vpnDownloadMbps"),
+                        vpnWorking = if (item.isNull("vpnWorking")) null
+                            else item.optBoolean("vpnWorking"),
+                        vpnTestedAt = if (item.isNull("vpnTestedAt")) null
+                            else item.optLong("vpnTestedAt"),
+                        authUsername = item.optString("authUsername")
+                            .takeIf { it.isNotBlank() && it != "null" },
+                        authPassword = item.optString("authPassword")
+                            .takeIf { it.isNotBlank() && it != "null" }
+                    )
+                )
+            }
+        }
+    } catch (_: Exception) {
+        return emptyList()
+    }
+
+    if (encrypted.isNullOrBlank() && parsed.isNotEmpty()) {
+        save(context, parsed)
+    }
+
+    return parsed
+}
 
     fun clear(context: Context) {
         context.applicationContext
