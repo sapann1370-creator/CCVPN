@@ -130,6 +130,16 @@ object SingBoxEndpointProfiles {
         values("remote-cert-tls").firstOrNull()?.let { tls.put("remote_certificate_tls", it) }
         values("tls-version-min").firstOrNull()?.let { tls.put("version_min", it) }
         values("tls-cipher").firstOrNull()?.let { tls.put("cipher", it) }
+        values("verify-x509-name").firstOrNull()?.let { value ->
+            val parts = value.split(Regex("\\s+"))
+            if (parts.isNotEmpty()) tls.put("server_name", parts[0])
+            parts.getOrNull(1)?.let { tls.put("server_name_type", it) }
+        }
+        values("remote-cert-ku").firstOrNull()?.let { value ->
+            tls.put("remote_certificate_ku", JSONArray(value.split(Regex("\\s+")).filter { it.isNotBlank() }))
+        }
+        values("remote-cert-eku").firstOrNull()?.let { tls.put("remote_certificate_eku", it) }
+        values("ns-cert-type").firstOrNull()?.let { tls.put("ns_certificate_type", it) }
         if (tls.length() > 0) endpoint.put("tls", tls)
 
         values("cipher").firstOrNull()?.let { endpoint.put("cipher", it) }
