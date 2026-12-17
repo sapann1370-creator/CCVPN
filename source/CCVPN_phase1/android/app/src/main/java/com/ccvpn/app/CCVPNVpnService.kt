@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.IpPrefix
 import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
@@ -44,6 +45,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface as JavaNetworkInterface
 
@@ -220,8 +222,31 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             if (options.dnsMode != DNSModeDisabled) {
                 options.dnsServerAddress.forEach { builder.addDnsServer(it) }
             }
-            options.inet4RouteRange.forEach { builder.addRoute(it.address, it.prefix) }
-            options.inet6RouteRange.forEach { builder.addRoute(it.address, it.prefix) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (options.inet4RouteAddress.isNotEmpty()) {
+                    options.inet4RouteAddress.forEach {
+                        builder.addRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
+                    }
+                } else if (options.inet4Address.isNotEmpty()) {
+                    builder.addRoute("0.0.0.0", 0)
+                }
+                if (options.inet6RouteAddress.isNotEmpty()) {
+                    options.inet6RouteAddress.forEach {
+                        builder.addRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
+                    }
+                } else if (options.inet6Address.isNotEmpty()) {
+                    builder.addRoute("::", 0)
+                }
+                options.inet4RouteExcludeAddress.forEach {
+                    builder.excludeRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
+                }
+                options.inet6RouteExcludeAddress.forEach {
+                    builder.excludeRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
+                }
+            } else {
+                options.inet4RouteRange.forEach { builder.addRoute(it.address, it.prefix) }
+                options.inet6RouteRange.forEach { builder.addRoute(it.address, it.prefix) }
+            }
             options.includePackage.forEach { packageName ->
                 try {
                     builder.addAllowedApplication(packageName)
