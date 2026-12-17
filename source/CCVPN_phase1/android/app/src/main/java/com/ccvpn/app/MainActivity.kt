@@ -215,8 +215,8 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
         item { Spacer(Modifier.height(26.dp)) }
         item {
             Surface(
-                onClick = {},
-                enabled = false,
+                onClick = onConnect,
+                enabled = configs.any { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) },
                 shape = CircleShape,
                 color = Color(0xFF142B50),
                 border = androidx.compose.foundation.BorderStroke(3.dp, Blue),
@@ -224,12 +224,17 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                     Icon(Icons.Default.PowerSettingsNew, null, tint = Color(0xFF60A5FA), modifier = Modifier.size(54.dp))
-                    Text("به‌زودی", color = Muted, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    Text("در حال توسعه", color = Muted, fontSize = 11.sp)
+                    Text("اتصال", color = Muted, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("بهترین سرور", color = Muted, fontSize = 11.sp)
                 }
             }
         }
-        item { Spacer(Modifier.height(28.dp)) }
+        item {
+            Text(connectionMessage, color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) { Text("قطع اتصال") }
+        }
+        item { Spacer(Modifier.height(20.dp)) }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 MetricCard("پینگ", "-- ms", Modifier.weight(1f))
