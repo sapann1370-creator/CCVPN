@@ -566,7 +566,7 @@ private fun CountriesScreen(padding: PaddingValues, configs: List<CollectedConfi
 
 @Composable
 private fun TopScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
-    val ranked = configs.filter { it.vpnWorking == true && it.vpnDownloadMbps != null }
+    val ranked = configs.filter { it.vpnWorking == true && it.vpnDownloadMbps != null && hasFreshVpnResult(it) }
         .sortedByDescending { it.vpnDownloadMbps ?: -1.0 }
         .take(100)
     val countryGroups = ranked.groupBy {
