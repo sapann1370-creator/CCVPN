@@ -568,7 +568,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, s
             }
         }
         item {
-            OutlinedButton(onClick = onBenchmark, enabled = storageReady && !benchmarking && !collecting && !auditing && configs.any { canAttemptVpn(it) }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onBenchmark, enabled = storageReady && !savingProfiles && !benchmarking && !collecting && !auditing && configs.any { canAttemptVpn(it) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Speed, null)
                 Spacer(Modifier.width(8.dp))
                 Text(if (benchmarking) "در حال آزمون واقعی سرورها..." else "آزمون واقعی سرعت تا ۱۰۰ سرور")
