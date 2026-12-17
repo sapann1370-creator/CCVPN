@@ -7,11 +7,12 @@ import java.util.Locale
 object VpnProfileImporter {
     fun parse(content: String, sourceName: String): CollectedConfig {
         require(content.isNotBlank() && content.length <= 512 * 1024) { "فایل پروفایل خالی یا بزرگ‌تر از حد مجاز است" }
+        val normalized = content.removePrefix("\uFEFF")
         return when {
-            content.contains("[Interface]", ignoreCase = true) &&
-                content.contains("[Peer]", ignoreCase = true) -> parseWireGuard(content, sourceName)
-            Regex("(?im)^\\s*client\\s*$").containsMatchIn(content) &&
-                Regex("(?im)^\\s*remote\\s+").containsMatchIn(content) -> parseOpenVpn(content, sourceName)
+            normalized.contains("[Interface]", ignoreCase = true) &&
+                normalized.contains("[Peer]", ignoreCase = true) -> parseWireGuard(normalized, sourceName)
+            Regex("(?im)^\\s*client\\s*$").containsMatchIn(normalized) &&
+                Regex("(?im)^\\s*remote\\s+").containsMatchIn(normalized) -> parseOpenVpn(normalized, sourceName)
             else -> error("فرمت فایل WireGuard یا OpenVPN شناخته نشد")
         }
     }
