@@ -26,6 +26,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val Bg = Color(0xFF0B1120)
 private val Panel = Color(0xFF172337)
@@ -51,9 +53,19 @@ fun CcVpnApp() {
     var auditMessage by remember { mutableStateOf("پس از دریافت کانفیگ‌ها، بررسی اولیه سرورها را اجرا کنید.") }
     var connectionMessage by remember { mutableStateOf("برای اتصال، ابتدا کانفیگ‌ها را دریافت و بررسی کنید.") }
     var pendingConfig by remember { mutableStateOf<String?>(null) }
+    var pendingBenchmark by remember { mutableStateOf<String?>(null) }
+    var benchmarkMessage by remember { mutableStateOf("آزمون واقعی سرعت تا ۱۰۰ سرور؛ مصرف داده می‌تواند تا حدود ۱۰۰ مگابایت باشد.") }
     val vpnPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val benchmark = pendingBenchmark
         val config = pendingConfig
-        if (result.resultCode == Activity.RESULT_OK && !config.isNullOrBlank()) {
+        if (result.resultCode == Activity.RESULT_OK && !benchmark.isNullOrBlank()) {
+            val intent = Intent(context, CCVPNVpnService::class.java).apply {
+                action = CCVPNVpnService.ACTION_BENCHMARK
+                putExtra(CCVPNVpnService.EXTRA_CONFIGS, benchmark)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+            benchmarkMessage = "آزمون شروع شد؛ وضعیت پیشرفت در اعلان CCVPN نمایش داده می‌شود."
+        } else if (result.resultCode == Activity.RESULT_OK && !config.isNullOrBlank()) {
             val intent = Intent(context, CCVPNVpnService::class.java).apply {
                 action = CCVPNVpnService.ACTION_START
                 putExtra(CCVPNVpnService.EXTRA_CONFIG, config)
@@ -64,6 +76,7 @@ fun CcVpnApp() {
             connectionMessage = "مجوز VPN صادر نشد؛ اتصال شروع نشد."
         }
         pendingConfig = null
+        pendingBenchmark = null
     }
     fun startVpn() {
         val candidate = configs.filter { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) }
@@ -90,6 +103,39 @@ fun CcVpnApp() {
         } catch (error: Exception) {
             pendingConfig = null
             connectionMessage = "ساخت تنظیمات اتصال ناموفق بود: ${error.message ?: "کانفیگ نامعتبر"}"
+        }
+    }
+    fun startBenchmark() {
+        val candidates = configs.filter { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) }
+            .sortedBy { it.tcpLatencyMs ?: Long.MAX_VALUE }.take(100)
+        if (candidates.isEmpty()) {
+            benchmarkMessage = "ابتدا کانفیگ‌ها را دریافت و بررسی TCP را اجرا کنید."
+            return
+        }
+        try {
+            val array = JSONArray()
+            candidates.forEach { item ->
+                array.put(JSONObject().put("id", item.id).put("remark", item.remark)
+                    .put("config", SingBoxConfigBuilder.build(item)))
+            }
+            val raw = array.toString()
+            require(raw.length <= 8 * 1024 * 1024) { "حجم فهرست کانفیگ‌ها بیش از حد مجاز است" }
+            pendingBenchmark = raw
+            val permissionIntent = VpnService.prepare(context)
+            if (permissionIntent == null) {
+                val intent = Intent(context, CCVPNVpnService::class.java).apply {
+                    action = CCVPNVpnService.ACTION_BENCHMARK
+                    putExtra(CCVPNVpnService.EXTRA_CONFIGS, raw)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+                benchmarkMessage = "آزمون شروع شد؛ اعلان CCVPN وضعیت را نشان می‌دهد."
+                pendingBenchmark = null
+            } else {
+                vpnPermissionLauncher.launch(permissionIntent)
+            }
+        } catch (error: Exception) {
+            pendingBenchmark = null
+            benchmarkMessage = "آماده‌سازی آزمون ناموفق بود: " + (error.message ?: "کانفیگ نامعتبر")
         }
     }
     fun stopVpn() {
@@ -134,6 +180,7 @@ fun CcVpnApp() {
             when (selectedTab) {
                 0 -> HomeScreen(
                     padding, configs, collecting, collectMessage, auditing, auditMessage, connectionMessage,
+                    benchmarkMessage, onBenchmark = { startBenchmark() },
                     onConnect = { startVpn() }, onDisconnect = { stopVpn() },
                     onCollect = {
                         scope.launch {
@@ -183,7 +230,7 @@ fun CcVpnApp() {
 }
 
 @Composable
-private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, auditing: Boolean, auditMessage: String, connectionMessage: String, onConnect: () -> Unit, onDisconnect: () -> Unit, onCollect: () -> Unit, onAudit: () -> Unit) {
+private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, auditing: Boolean, auditMessage: String, connectionMessage: String, benchmarkMessage: String, onBenchmark: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit, onCollect: () -> Unit, onAudit: () -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -284,6 +331,15 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
             Spacer(Modifier.height(8.dp))
             Text(auditMessage, color = Muted, fontSize = 11.sp)
         }
+        item {
+            OutlinedButton(onClick = onBenchmark, enabled = !collecting && !auditing && configs.any { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) }, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Speed, null)
+                Spacer(Modifier.width(8.dp))
+                Text("آزمون واقعی سرعت تا ۱۰۰ سرور")
+            }
+            Text(benchmarkMessage, color = Muted, fontSize = 11.sp)
+            Text("هر سرور حدود ۱ مگابایت دریافت می‌کند؛ ۱۰۰ سرور ممکن است نزدیک ۱۰۰ مگابایت مصرف کند.", color = Muted, fontSize = 10.sp)
+        }
         if (configs.isNotEmpty()) {
             item {
                 Spacer(Modifier.height(12.dp))
@@ -366,19 +422,19 @@ private fun CountriesScreen(padding: PaddingValues, configs: List<CollectedConfi
 
 @Composable
 private fun TopScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
-    val ranked = configs.filter { it.tcpReachable == true }
-        .sortedBy { it.tcpLatencyMs ?: Long.MAX_VALUE }
+    val ranked = configs.filter { it.vpnWorking == true && it.vpnDownloadMbps != null }
+        .sortedByDescending { it.vpnDownloadMbps ?: -1.0 }
         .take(100)
 
     LazyColumn(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
         item {
             Text("۱۰۰ سرور برتر", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(12.dp))
-            Text("دریافت‌شده: ${configs.size} | پاسخ TCP: ${ranked.size}", color = Muted, fontSize = 12.sp)
+            Text("دریافت‌شده: ${configs.size} | آزمون موفق تونل: ${ranked.size}", color = Muted, fontSize = 12.sp)
             Spacer(Modifier.height(12.dp))
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Text(
-                    "این فهرست بر اساس زمان پاسخ TCP مرتب شده است؛ هنوز دست‌دهی پروتکل VPN و سرعت دانلود از داخل تونل اندازه‌گیری نشده است.",
+                    "این فهرست فقط سرورهایی را نشان می‌دهد که تونل واقعی آن‌ها برقرار شده و آزمون دانلود از داخل VPN را گذرانده‌اند؛ رتبه‌بندی بر اساس سرعت اندازه‌گیری‌شده است.",
                     color = Muted, modifier = Modifier.padding(18.dp)
                 )
             }
@@ -388,7 +444,7 @@ private fun TopScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                     Text(
-                        "هنوز سرور پاسخ‌گوی TCP نداریم. ابتدا کانفیگ‌ها را دریافت و سپس بررسی اولیه را اجرا کنید.",
+                        "هنوز سروری آزمون واقعی تونل را نگذرانده است. ابتدا کانفیگ‌ها را دریافت کنید، بررسی TCP را اجرا و سپس آزمون سرعت را شروع کنید.",
                         color = Muted, modifier = Modifier.padding(18.dp)
                     )
                 }
@@ -403,7 +459,8 @@ private fun TopScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
                     Column(Modifier.fillMaxWidth().padding(13.dp)) {
                         Text("${index + 1}. ${config.remark.take(42)}", color = Color.White, fontWeight = FontWeight.SemiBold)
                         Text("${config.protocol} · ${config.countryName ?: config.countryCode ?: "کشور نامشخص"}", color = Muted, fontSize = 11.sp)
-                        Text("${config.host}:${config.port} · ${config.tcpLatencyMs ?: "--"} ms", color = Green, fontSize = 12.sp)
+                        Text("${config.host}:${config.port} · ${"%.2f".format(java.util.Locale.US, config.vpnDownloadMbps ?: 0.0)} Mbps", color = Green, fontSize = 12.sp)
+                        Text("پاسخ آزمون: ${config.vpnLatencyMs ?: "--"} ms", color = Muted, fontSize = 10.sp)
                     }
                 }
             }
