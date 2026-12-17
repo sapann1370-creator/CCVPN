@@ -92,6 +92,7 @@ fun CcVpnApp() {
                 putExtra(CCVPNVpnService.EXTRA_CONFIGS, benchmark)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+            benchmarking = true
             benchmarkMessage = "آزمون شروع شد؛ وضعیت پیشرفت در اعلان CCVPN نمایش داده می‌شود."
         } else if (result.resultCode == Activity.RESULT_OK && !config.isNullOrBlank()) {
             val intent = Intent(context, CCVPNVpnService::class.java).apply {
@@ -295,7 +296,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
                 color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold
             )
         }
-        item { Text("کانفیگ‌های عمومی ناشناس‌اند؛ پس از اتصال، آزمون مسیر VPN و دانلود ۵ مگابایت انجام می‌شود.", color = Muted, fontSize = 11.sp) }
+        item { Text("کانفیگ‌های عمومی ناشناس‌اند؛ آزمون سرعت، هر سرور را با تونل واقعی و دانلود آزمایشی ۱ مگابایتی بررسی می‌کند.", color = Muted, fontSize = 11.sp) }
         item { Spacer(Modifier.height(26.dp)) }
         item {
             Surface(
@@ -521,7 +522,7 @@ private fun SettingsScreen(padding: PaddingValues, libboxReady: Boolean, libboxE
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text("تشخیص کشور با ipwho.is انجام می‌شود. پس از اتصال نیز آزمون ۵ مگابایتی از Cloudflare اجرا می‌شود؛ IP خروجی VPN برای سرویس آزمون قابل مشاهده است.", color = Muted, fontSize = 11.sp)
+        Text("تشخیص کشور با ipwho.is انجام می‌شود. آزمون تونل از Cloudflare استفاده می‌کند و IP خروجی VPN برای سرویس آزمون قابل مشاهده است. آزمون گروهی تا ۱۰۰ مگابایت داده مصرف می‌کند.", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
         Text(if (libboxReady) "هسته sing-box بارگذاری شده؛ آداپتور سرویس VPN و مسیر درخواست مجوز اضافه شده‌اند، اما هنوز روی دستگاه آزمایش نشده‌اند." else "هسته sing-box بارگذاری نشد: ${libboxError ?: "وضعیت در حال بررسی یا نامشخص"}", color = if (libboxReady) Green else Muted, fontSize = 11.sp)
         Spacer(Modifier.height(8.dp))
