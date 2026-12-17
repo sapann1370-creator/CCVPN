@@ -116,7 +116,8 @@ object SingBoxConfigBuilder {
             host = endpoint.host
             port = endpoint.port
         }
-        val auth = decode(userInfo)
+        var auth = decode(userInfo)
+        if (!auth.contains(':')) auth = decodeBase64(auth)
         val split = auth.indexOf(':')
         require(split > 0) { "روش رمزنگاری Shadowsocks مشخص نیست" }
         return base("shadowsocks", host, port)
