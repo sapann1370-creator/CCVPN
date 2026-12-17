@@ -219,7 +219,9 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                     finalResult = TunnelHealthCheck.run(1024L * 1024L)
                     selected = candidate
                     break
-                } catch (error: Throwable) {
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
                     Log.w(TAG, "Final VPN recheck failed for " + candidate.second.take(24) + " (" + error.javaClass.simpleName + ")")
                 }
             }
