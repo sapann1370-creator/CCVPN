@@ -571,7 +571,7 @@ private fun SettingsScreen(padding: PaddingValues, libboxReady: Boolean, libboxE
         Spacer(Modifier.height(16.dp))
         Text("پروتکل‌های هدف", color = Muted)
         Spacer(Modifier.height(8.dp))
-        listOf("VLESS", "VMess", "Trojan", "Shadowsocks", "Hysteria2", "TUIC", "SOCKS").forEach {
+        listOf("VLESS", "VMess", "Trojan", "Shadowsocks", "Hysteria2", "TUIC", "SOCKS", "WireGuard", "OpenVPN").forEach {
             Card(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                 colors = CardDefaults.cardColors(containerColor = Panel)
@@ -579,7 +579,7 @@ private fun SettingsScreen(padding: PaddingValues, libboxReady: Boolean, libboxE
                 Text("$it · مبدل اولیه فعال", color = Color.White, modifier = Modifier.padding(13.dp))
             }
         }
-        Text("WireGuard و OpenVPN هنوز در مسیر ورود پروفایل و آزمون سازگاری قرار دارند و فعلاً از فهرست اتصال خودکار انتخاب نمی‌شوند.", color = Muted, fontSize = 11.sp)
+        Text("WireGuard و OpenVPN از طریق وارد کردن فایل محلی .conf و .ovpn قابل استفاده‌اند؛ دریافت خودکار این دو قالب از منابع عمومی هنوز اضافه نشده است.", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
         Text("تشخیص کشور با ipwho.is انجام می‌شود. آزمون تونل از Cloudflare استفاده می‌کند و IP خروجی VPN برای سرویس آزمون قابل مشاهده است. آزمون گروهی تا ۱۰۰ مگابایت داده مصرف می‌کند.", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
