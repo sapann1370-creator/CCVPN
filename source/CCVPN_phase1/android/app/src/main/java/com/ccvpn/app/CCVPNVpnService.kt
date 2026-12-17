@@ -243,8 +243,9 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         } catch (error: Throwable) {
             runCatching { ConfigStorage.save(this, benchmarkConfigs) }
             Log.e(TAG, "VPN benchmark failed (${error.javaClass.simpleName})")
-            publishConnectionStatus("آزمون سرعت ناموفق: ${error.message ?: "خطای ناشناخته"}")
-            sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون کامل نشد: ${error.message ?: "خطای ناشناخته"}"))
+            val failure = "آزمون سرعت ناموفق (" + error.javaClass.simpleName + ")"
+            publishConnectionStatus(failure)
+            sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", failure))
             if (!completed) stopTunnel()
         }
     }
