@@ -200,11 +200,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                     serverOrFail().startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
                     val result = TunnelHealthCheck.run(1024L * 1024L)
                     updateStoredBenchmark(id, result, true)
-                    if (result.downloadMbps > bestSpeed) {
-                        bestSpeed = result.downloadMbps
-                        bestConfig = config
-                        bestId = id
-                    }
+                    successful.add(Triple(config, id, result.downloadMbps))
                     sendBenchmarkUpdate("آزمون $tested از ${entries.length()} · $remark · ${"%.2f".format(java.util.Locale.US, result.downloadMbps)} Mbps")
                 } catch (cancelled: CancellationException) {
                     throw cancelled
