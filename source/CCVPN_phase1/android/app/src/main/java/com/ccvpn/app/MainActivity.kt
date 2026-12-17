@@ -2,6 +2,9 @@ package com.ccvpn.app
 
 import android.app.Activity
 import android.content.Intent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -9,6 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -55,6 +59,30 @@ fun CcVpnApp() {
     var pendingConfig by remember { mutableStateOf<String?>(null) }
     var pendingBenchmark by remember { mutableStateOf<String?>(null) }
     var benchmarkMessage by remember { mutableStateOf("آزمون واقعی سرعت تا ۱۰۰ سرور؛ مصرف داده می‌تواند تا حدود ۱۰۰ مگابایت باشد.") }
+    var benchmarking by remember { mutableStateOf(false) }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                when (intent?.action) {
+                    CCVPNVpnService.ACTION_BENCHMARK_PROGRESS -> {
+                        benchmarking = true
+                        benchmarkMessage = intent.getStringExtra("message").orEmpty()
+                    }
+                    CCVPNVpnService.ACTION_BENCHMARK_FINISHED -> {
+                        benchmarking = false
+                        benchmarkMessage = intent.getStringExtra("message").orEmpty()
+                        configs = ConfigStorage.load(context ?: return)
+                    }
+                }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(CCVPNVpnService.ACTION_BENCHMARK_PROGRESS)
+            addAction(CCVPNVpnService.ACTION_BENCHMARK_FINISHED)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
     val vpnPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val benchmark = pendingBenchmark
         val config = pendingConfig
@@ -73,14 +101,21 @@ fun CcVpnApp() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
             connectionMessage = "درخواست اتصال ارسال شد؛ نتیجه راه‌اندازی در اعلان CCVPN نمایش داده می‌شود."
         } else {
-            connectionMessage = "مجوز VPN صادر نشد؛ اتصال شروع نشد."
+            if (!benchmark.isNullOrBlank()) {
+                benchmarkMessage = "مجوز VPN صادر نشد؛ آزمون شروع نشد."
+                benchmarking = false
+            } else {
+                connectionMessage = "مجوز VPN صادر نشد؛ اتصال شروع نشد."
+            }
         }
         pendingConfig = null
         pendingBenchmark = null
     }
     fun startVpn() {
-        val candidate = configs.filter { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) }
-            .minByOrNull { it.tcpLatencyMs ?: Long.MAX_VALUE }
+        val candidates = configs.filter { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) }
+        val candidate = candidates.filter { it.vpnWorking == true && it.vpnDownloadMbps != null }
+            .maxByOrNull { it.vpnDownloadMbps ?: -1.0 }
+            ?: candidates.minByOrNull { it.tcpLatencyMs ?: Long.MAX_VALUE }
         if (candidate == null) {
             connectionMessage = "سرور قابل‌استفاده‌ای پیدا نشد. کانفیگ‌های پشتیبانی‌شده را دریافت و بررسی کنید."
             return
@@ -115,11 +150,11 @@ fun CcVpnApp() {
         try {
             val array = JSONArray()
             candidates.forEach { item ->
-                array.put(JSONObject().put("id", item.id).put("remark", item.remark)
+                array.put(JSONObject().put("id", item.stableKey).put("remark", item.remark)
                     .put("config", SingBoxConfigBuilder.build(item)))
             }
             val raw = array.toString()
-            require(raw.length <= 8 * 1024 * 1024) { "حجم فهرست کانفیگ‌ها بیش از حد مجاز است" }
+            require(raw.length <= 512 * 1024) { "حجم فهرست کانفیگ‌ها بیش از حد مجاز است" }
             pendingBenchmark = raw
             val permissionIntent = VpnService.prepare(context)
             if (permissionIntent == null) {
@@ -128,6 +163,7 @@ fun CcVpnApp() {
                     putExtra(CCVPNVpnService.EXTRA_CONFIGS, raw)
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+                benchmarking = true
                 benchmarkMessage = "آزمون شروع شد؛ اعلان CCVPN وضعیت را نشان می‌دهد."
                 pendingBenchmark = null
             } else {
@@ -139,7 +175,8 @@ fun CcVpnApp() {
         }
     }
     fun stopVpn() {
-        context.startService(Intent(context, CCVPNVpnService::class.java).setAction(CCVPNVpnService.ACTION_STOP))
+        val intent = Intent(context, CCVPNVpnService::class.java).setAction(CCVPNVpnService.ACTION_STOP)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
         connectionMessage = "درخواست قطع اتصال ارسال شد."
     }
     val scope = rememberCoroutineScope()
@@ -180,7 +217,7 @@ fun CcVpnApp() {
             when (selectedTab) {
                 0 -> HomeScreen(
                     padding, configs, collecting, collectMessage, auditing, auditMessage, connectionMessage,
-                    benchmarkMessage, onBenchmark = { startBenchmark() },
+                    benchmarkMessage, benchmarking, onBenchmark = { startBenchmark() },
                     onConnect = { startVpn() }, onDisconnect = { stopVpn() },
                     onCollect = {
                         scope.launch {
@@ -230,7 +267,7 @@ fun CcVpnApp() {
 }
 
 @Composable
-private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, auditing: Boolean, auditMessage: String, connectionMessage: String, benchmarkMessage: String, onBenchmark: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit, onCollect: () -> Unit, onAudit: () -> Unit) {
+private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, auditing: Boolean, auditMessage: String, connectionMessage: String, benchmarkMessage: String, benchmarking: Boolean, onBenchmark: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit, onCollect: () -> Unit, onAudit: () -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -332,10 +369,10 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
             Text(auditMessage, color = Muted, fontSize = 11.sp)
         }
         item {
-            OutlinedButton(onClick = onBenchmark, enabled = !collecting && !auditing && configs.any { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onBenchmark, enabled = !benchmarking && !collecting && !auditing && configs.any { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Speed, null)
                 Spacer(Modifier.width(8.dp))
-                Text("آزمون واقعی سرعت تا ۱۰۰ سرور")
+                Text(if (benchmarking) "در حال آزمون واقعی سرورها..." else "آزمون واقعی سرعت تا ۱۰۰ سرور")
             }
             Text(benchmarkMessage, color = Muted, fontSize = 11.sp)
             Text("هر سرور حدود ۱ مگابایت دریافت می‌کند؛ ۱۰۰ سرور ممکن است نزدیک ۱۰۰ مگابایت مصرف کند.", color = Muted, fontSize = 10.sp)
