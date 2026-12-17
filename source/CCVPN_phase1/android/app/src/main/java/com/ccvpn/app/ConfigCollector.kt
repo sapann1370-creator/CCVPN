@@ -34,7 +34,9 @@ data class CollectedConfig(
     val vpnLatencyMs: Long? = null,
     val vpnDownloadMbps: Double? = null,
     val vpnWorking: Boolean? = null,
-    val vpnTestedAt: Long? = null
+    val vpnTestedAt: Long? = null,
+    val authUsername: String? = null,
+    val authPassword: String? = null
 ) {
     val stableKey: String
         get() = "${protocol}|${host.lowercase(Locale.ROOT)}|${port}|${id}"
