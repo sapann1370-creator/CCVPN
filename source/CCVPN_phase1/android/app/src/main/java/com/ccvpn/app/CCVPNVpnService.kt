@@ -119,7 +119,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                Log.e(TAG, "VPN start failed", error)
+                Log.e(TAG, "VPN start failed (${error.javaClass.simpleName})")
                 publishConnectionStatus("اتصال ناموفق: ${error.message ?: "خطای ناشناخته"}")
                 stopTunnel()
             }
@@ -211,7 +211,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    Log.w(TAG, "VPN benchmark failed for $remark", error)
+                    Log.w(TAG, "VPN benchmark failed for $remark (${error.javaClass.simpleName})")
                     updateStoredBenchmark(id, null, false)
                     sendBenchmarkUpdate("سرور $remark در آزمون تونل ناموفق بود")
                 }
@@ -228,7 +228,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون توسط کاربر متوقف شد."))
             throw cancelled
         } catch (error: Throwable) {
-            Log.e(TAG, "VPN benchmark failed", error)
+            Log.e(TAG, "VPN benchmark failed (${error.javaClass.simpleName})")
             publishConnectionStatus("آزمون سرعت ناموفق: ${error.message ?: "خطای ناشناخته"}")
             sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون کامل نشد: ${error.message ?: "خطای ناشناخته"}"))
             if (!completed) stopTunnel()
