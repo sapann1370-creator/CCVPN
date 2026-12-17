@@ -58,8 +58,6 @@ object VpnProfileImporter {
         val host = first.groupValues[1].trim('[', ']')
         val port = first.groupValues[2].toIntOrNull() ?: 1194
         require(host.isNotBlank() && port in 1..65535) { "سرور یا پورت OpenVPN نامعتبر است" }
-        require(Regex("(?im)^\\s*proto\\s+(udp|udp4|udp6|tcp|tcp-client|tcp4|tcp6)\\b").containsMatchIn(content) ||
-            first.groupValues[3].isNotBlank()) { "پروتکل انتقال OpenVPN مشخص نیست" }
         val id = sha256(content)
         return CollectedConfig(
             id = id,
