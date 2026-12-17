@@ -434,6 +434,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
             }
             Spacer(Modifier.height(8.dp))
             Text(auditMessage, color = Muted, fontSize = 11.sp)
+            Text("پاسخ ندادن TCP برای پروتکل‌های UDP مثل WireGuard، Hysteria2 و TUIC به معنی خرابی قطعی نیست؛ آزمون واقعی تونل معیار اصلی است.", color = Muted, fontSize = 10.sp)
         }
         item {
             OutlinedButton(onClick = onImportProfile, modifier = Modifier.fillMaxWidth()) {
