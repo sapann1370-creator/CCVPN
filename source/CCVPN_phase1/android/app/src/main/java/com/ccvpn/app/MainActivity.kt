@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.IntentFilter
+import android.provider.OpenableColumns
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -86,6 +87,35 @@ fun CcVpnApp() {
         }
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         onDispose { context.unregisterReceiver(receiver) }
+    }
+    val profileImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val raw = context.contentResolver.openInputStream(uri)?.use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= 512 * 1024) { "حجم پروفایل بیش از ۵۱۲ کیلوبایت است" }
+                        output.write(buffer, 0, count)
+                    }
+                    output.toString("UTF-8")
+                } ?: error("خواندن فایل ممکن نشد")
+                val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                    ?: uri.lastPathSegment.orEmpty()
+                val imported = VpnProfileImporter.parse(raw, name)
+                SingBoxConfigBuilder.build(imported)
+                configs = (configs.filterNot { it.stableKey == imported.stableKey } + imported)
+                ConfigStorage.save(context, configs)
+                collectMessage = "پروفایل \${imported.protocol} وارد شد؛ برای بررسی و رتبه‌بندی آن، آزمون TCP و سپس آزمون تونل را اجرا کنید."
+            } catch (error: Exception) {
+                collectMessage = "وارد کردن پروفایل ناموفق بود: \${error.message ?: "فایل نامعتبر"}"
+            }
+        }
     }
     val vpnPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val benchmark = pendingBenchmark
@@ -223,6 +253,7 @@ fun CcVpnApp() {
                 0 -> HomeScreen(
                     padding, configs, collecting, collectMessage, auditing, auditMessage, connectionMessage,
                     benchmarkMessage, benchmarking, onBenchmark = { startBenchmark() },
+                    onImportProfile = { profileImportLauncher.launch(arrayOf("*/*")) },
                     onConnect = { startVpn() }, onDisconnect = { stopVpn() },
                     onCollect = {
                         scope.launch {
@@ -288,7 +319,7 @@ fun CcVpnApp() {
 }
 
 @Composable
-private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, auditing: Boolean, auditMessage: String, connectionMessage: String, benchmarkMessage: String, benchmarking: Boolean, onBenchmark: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit, onCollect: () -> Unit, onAudit: () -> Unit) {
+private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, auditing: Boolean, auditMessage: String, connectionMessage: String, benchmarkMessage: String, benchmarking: Boolean, onBenchmark: () -> Unit, onImportProfile: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit, onCollect: () -> Unit, onAudit: () -> Unit) {
     val bestServer = configs.filter { it.vpnWorking == true && it.vpnDownloadMbps != null }
         .maxByOrNull { it.vpnDownloadMbps ?: -1.0 }
     LazyColumn(
@@ -390,6 +421,11 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
             }
             Spacer(Modifier.height(8.dp))
             Text(auditMessage, color = Muted, fontSize = 11.sp)
+        }
+        item {
+            OutlinedButton(onClick = onImportProfile, modifier = Modifier.fillMaxWidth()) {
+                Text("وارد کردن فایل WireGuard / OpenVPN")
+            }
         }
         item {
             OutlinedButton(onClick = onBenchmark, enabled = !benchmarking && !collecting && !auditing && configs.any { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) }, modifier = Modifier.fillMaxWidth()) {
