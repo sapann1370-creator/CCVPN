@@ -16,7 +16,7 @@
 
 ## منابع عمومی
 
-منابع فعلی شامل فیدهای عمومی GitHub و صفحه‌های عمومی Telegram هستند. دو فید Base64 از پروژه [0xRadikal/Free-v2ray-Configs](https://github.com/0xRadikal/Free-v2ray-Configs) و فیدهای \`sub1\`، \`sub2\`، \`sub3\` و \`config.txt\` از [Alirewa/V2ray-Configs](https://github.com/Alirewa/V2ray-Configs) نیز اضافه شده‌اند. README پروژه Alirewa ادعا می‌کند فیدهایش از بیش از ۱۸۰ کانال Telegram و منابع GitHub جمع‌آوری می‌شوند؛ این ادعا متعلق به همان پروژه است و CCVPN مستقلاً همه آن کانال‌ها را بررسی نکرده است.
+در حال حاضر ۱۵ آدرس عمومی GitHub و Telegram پیکربندی شده‌اند؛ ممکن است بعضی از آن‌ها موقتاً از دسترس خارج شوند یا کانفیگ تازه نداشته باشند. دو فید Base64 از پروژه [0xRadikal/Free-v2ray-Configs](https://github.com/0xRadikal/Free-v2ray-Configs) و فیدهای \`sub1\`، \`sub2\`، \`sub3\` و \`config.txt\` از [Alirewa/V2ray-Configs](https://github.com/Alirewa/V2ray-Configs) نیز اضافه شده‌اند. README پروژه Alirewa ادعا می‌کند فیدهایش از بیش از ۱۸۰ کانال Telegram و منابع GitHub جمع‌آوری می‌شوند؛ این ادعا متعلق به همان پروژه است و CCVPN مستقلاً همه آن کانال‌ها را بررسی نکرده است.
 
 جمع‌آوری خودکار فعلی عمدتاً لینک‌های اشتراکی پروتکل‌ها را می‌خواند. فایل‌های WireGuard و OpenVPN از منابع عمومی به‌صورت خودکار دریافت نمی‌شوند و باید از حافظه گوشی وارد شوند.
 
