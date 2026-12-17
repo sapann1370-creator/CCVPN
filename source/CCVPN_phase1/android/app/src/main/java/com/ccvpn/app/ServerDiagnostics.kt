@@ -115,8 +115,19 @@ object ServerDiagnostics {
             connection.setRequestProperty("Accept", "application/json")
             try {
                 if (connection.responseCode !in 200..299) return null
-                val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                if (body.length > 64 * 1024) return null
+                val body = connection.inputStream.use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(4096)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 64 * 1024) return null
+                        output.write(buffer, 0, count)
+                    }
+                    output.toString("UTF-8")
+                }
                 val json = JSONObject(body)
                 if (!json.optBoolean("success", false)) return null
                 val code = json.optString("country_code").uppercase()
