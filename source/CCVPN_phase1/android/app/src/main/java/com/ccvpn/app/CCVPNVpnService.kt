@@ -99,12 +99,8 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 server.start()
                 commandServer = server
                 server.startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
-                val tunnelTest = runCatching { TunnelHealthCheck.run() }.getOrNull()
-                if (tunnelTest != null) {
-                    updateNotification("تونل پاسخ داد · ${tunnelTest.downloadMbps.toInt()} Mbps · ${tunnelTest.exitIp}")
-                } else {
-                    updateNotification("سرویس شروع شد؛ آزمون اینترنت از داخل تونل ناموفق بود")
-                }
+                val tunnelTest = TunnelHealthCheck.run()
+                updateNotification("تونل تأیید شد · ${tunnelTest.downloadMbps.toInt()} Mbps · ${tunnelTest.exitIp}")
             } catch (error: Throwable) {
                 Log.e(TAG, "VPN start failed", error)
                 updateNotification("اتصال ناموفق: ${error.message ?: "خطای ناشناخته"}")
@@ -139,6 +135,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             closeCommandServer()
             tunnelDescriptor?.close()
             tunnelDescriptor = null
+            closeDefaultInterfaceMonitor(defaultInterfaceListener)
             activeConfig = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -186,7 +183,17 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     // CommandServerHandler
-    override fun serviceStop() = stopTunnel()
+    override fun serviceStop() {
+        // The core is already stopping its service; avoid recursive closeService().
+        serviceScope.launch {
+            tunnelDescriptor?.close()
+            tunnelDescriptor = null
+            closeDefaultInterfaceMonitor(defaultInterfaceListener)
+            activeConfig = null
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
 
     override fun serviceReload() {
         val config = activeConfig ?: return
