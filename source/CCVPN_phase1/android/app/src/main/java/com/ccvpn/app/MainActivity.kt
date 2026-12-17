@@ -240,6 +240,14 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
                     Column(Modifier.fillMaxWidth().padding(12.dp)) {
                         Text(config.protocol + " · " + config.remark.take(48), color = Color.White, fontWeight = FontWeight.SemiBold)
                         Text(config.host + ":" + config.port, color = Muted, fontSize = 11.sp)
+                        if (config.tcpReachable != null) {
+                            Text(
+                                if (config.tcpReachable == true) "TCP پاسخ داد · ${config.tcpLatencyMs} ms"
+                                else "پاسخ TCP دریافت نشد",
+                                color = if (config.tcpReachable == true) Green else Muted,
+                                fontSize = 10.sp
+                            )
+                        }
                     }
                 }
             }
@@ -273,7 +281,7 @@ private fun CountriesScreen(padding: PaddingValues, configs: List<CollectedConfi
         if (countries.isEmpty()) {
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Text(
-                    "هنوز کد کشور قابل تشخیصی در کانفیگ‌های دریافت‌شده وجود ندارد. تشخیص جغرافیایی واقعی در مرحله بعد اضافه می‌شود.",
+                    "هنوز کشور هیچ سروری مشخص نشده است. برای تشخیص، بررسی سرورها را اجرا کنید.",
                     color = Muted, modifier = Modifier.padding(18.dp)
                 )
             }
@@ -299,30 +307,45 @@ private fun CountriesScreen(padding: PaddingValues, configs: List<CollectedConfi
 
 @Composable
 private fun TopScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
-    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
-        Text("۱۰۰ سرور برتر", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(12.dp))
-        val ranked = configs.filter { it.tcpReachable == true }
-            .sortedBy { it.tcpLatencyMs ?: Long.MAX_VALUE }
-            .take(100)
-        Text("دریافت‌شده: ${configs.size} | پاسخ TCP: ${ranked.size}", color = Muted, fontSize = 12.sp)
-        Spacer(Modifier.height(12.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-            Text(
-                "این رتبه‌بندی فقط بر اساس زمان پاسخ TCP است؛ هنوز تست دست‌دهی پروتکل VPN و سرعت دانلود از داخل تونل انجام نشده است.",
-                color = Muted, modifier = Modifier.padding(18.dp)
-            )
+    val ranked = configs.filter { it.tcpReachable == true }
+        .sortedBy { it.tcpLatencyMs ?: Long.MAX_VALUE }
+        .take(100)
+
+    LazyColumn(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
+        item {
+            Text("۱۰۰ سرور برتر", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(12.dp))
+            Text("دریافت‌شده: ${configs.size} | پاسخ TCP: ${ranked.size}", color = Muted, fontSize = 12.sp)
+            Spacer(Modifier.height(12.dp))
+            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                Text(
+                    "این فهرست بر اساس زمان پاسخ TCP مرتب شده است؛ هنوز دست‌دهی پروتکل VPN و سرعت دانلود از داخل تونل اندازه‌گیری نشده است.",
+                    color = Muted, modifier = Modifier.padding(18.dp)
+                )
+            }
+            Spacer(Modifier.height(12.dp))
         }
-        Spacer(Modifier.height(12.dp))
-        ranked.forEachIndexed { index, config ->
-            Card(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                colors = CardDefaults.cardColors(containerColor = Panel)
-            ) {
-                Column(Modifier.fillMaxWidth().padding(13.dp)) {
-                    Text("${index + 1}. ${config.remark.take(42)}", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text("${config.protocol} · ${config.countryName ?: config.countryCode ?: "کشور نامشخص"}", color = Muted, fontSize = 11.sp)
-                    Text("${config.host}:${config.port} · ${config.tcpLatencyMs ?: "--"} ms", color = Green, fontSize = 12.sp)
+        if (ranked.isEmpty()) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Text(
+                        "هنوز سرور پاسخ‌گوی TCP نداریم. ابتدا کانفیگ‌ها را دریافت و سپس بررسی اولیه را اجرا کنید.",
+                        color = Muted, modifier = Modifier.padding(18.dp)
+                    )
+                }
+            }
+        } else {
+            items(ranked.size) { index ->
+                val config = ranked[index]
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    colors = CardDefaults.cardColors(containerColor = Panel)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(13.dp)) {
+                        Text("${index + 1}. ${config.remark.take(42)}", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("${config.protocol} · ${config.countryName ?: config.countryCode ?: "کشور نامشخص"}", color = Muted, fontSize = 11.sp)
+                        Text("${config.host}:${config.port} · ${config.tcpLatencyMs ?: "--"} ms", color = Green, fontSize = 12.sp)
+                    }
                 }
             }
         }
@@ -344,6 +367,8 @@ private fun SettingsScreen(padding: PaddingValues) {
                 Text(it, color = Color.White, modifier = Modifier.padding(13.dp))
             }
         }
+        Spacer(Modifier.height(12.dp))
+        Text("تشخیص کشور با سرویس رایگان ipwho.is انجام می‌شود؛ IP سرورهای عمومی برای این کار به آن سرویس ارسال می‌شود و نتیجه روی گوشی ذخیره می‌شود.", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
         Text("نسخه 0.1.0 · زیرساخت اولیه", color = Muted, fontSize = 11.sp)
     }
