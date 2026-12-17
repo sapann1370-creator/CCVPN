@@ -22,6 +22,10 @@ import io.nekohasekai.libbox.CommandServerHandler
 import io.nekohasekai.libbox.ConnectionOwner
 import io.nekohasekai.libbox.DNSModeDisabled
 import io.nekohasekai.libbox.InterfaceUpdateListenerRef
+import io.nekohasekai.libbox.InterfaceTypeCellular
+import io.nekohasekai.libbox.InterfaceTypeEthernet
+import io.nekohasekai.libbox.InterfaceTypeOther
+import io.nekohasekai.libbox.InterfaceTypeWIFI
 import io.nekohasekai.libbox.NetworkInterface as LibboxNetworkInterface
 import io.nekohasekai.libbox.LocalDNSTransport
 import io.nekohasekai.libbox.NeighborUpdateListenerRef
@@ -293,10 +297,10 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 "$normalized/${item.networkPrefixLength}"
             }
             val type = when {
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 1
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 2
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 3
-                else -> 0
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> InterfaceTypeWIFI
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> InterfaceTypeCellular
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> InterfaceTypeEthernet
+                else -> InterfaceTypeOther
             }
             val flags = if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
                 OsConstants.IFF_UP or OsConstants.IFF_RUNNING
