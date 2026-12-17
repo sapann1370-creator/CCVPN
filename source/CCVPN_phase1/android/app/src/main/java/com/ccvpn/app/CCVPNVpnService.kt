@@ -54,6 +54,7 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface as JavaNetworkInterface
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Minimal Android VpnService adapter for sing-box.
@@ -76,6 +77,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var operationJob: Job? = null
+    private val operationGeneration = AtomicLong(0L)
     private val operationMutex = Mutex()
     @Volatile private var commandServer: CommandServer? = null
     @Volatile private var activeConfig: String? = null
@@ -156,9 +158,12 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     private fun launchOperation(block: suspend () -> Unit) {
+        val generation = operationGeneration.incrementAndGet()
         operationJob?.cancel()
         val next = serviceScope.launch(start = CoroutineStart.LAZY) {
-            operationMutex.withLock { block() }
+            operationMutex.withLock {
+                if (operationGeneration.get() == generation) block()
+            }
         }
         operationJob = next
         next.invokeOnCompletion {
@@ -168,18 +173,22 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     private fun stopTunnel(cancelOperation: Boolean = true) {
+        val generation = operationGeneration.incrementAndGet()
         val running = operationJob
         if (cancelOperation) running?.cancel()
         serviceScope.launch {
             if (cancelOperation && running != null) {
                 runCatching { running.join() }
             }
-            closeCommandServer()
-            closeTunnelDescriptor()
-            closeDefaultInterfaceMonitor(defaultInterfaceListener)
-            activeConfig = null
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            operationMutex.withLock {
+                if (operationGeneration.get() != generation) return@withLock
+                closeCommandServer()
+                closeTunnelDescriptor()
+                closeDefaultInterfaceMonitor(defaultInterfaceListener)
+                activeConfig = null
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
     }
 
@@ -319,13 +328,17 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     // CommandServerHandler
     override fun serviceStop() {
         // The core is already stopping its service; avoid recursive closeService().
+        val generation = operationGeneration.incrementAndGet()
         operationJob?.cancel()
         serviceScope.launch {
-            closeTunnelDescriptor()
-            closeDefaultInterfaceMonitor(defaultInterfaceListener)
-            activeConfig = null
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            operationMutex.withLock {
+                if (operationGeneration.get() != generation) return@withLock
+                closeTunnelDescriptor()
+                closeDefaultInterfaceMonitor(defaultInterfaceListener)
+                activeConfig = null
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
     }
 
