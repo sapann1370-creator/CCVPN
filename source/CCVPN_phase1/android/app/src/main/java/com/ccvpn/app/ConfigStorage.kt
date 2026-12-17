@@ -47,6 +47,8 @@ object ConfigStorage {
                     put("vpnDownloadMbps", config.vpnDownloadMbps ?: JSONObject.NULL)
                     put("vpnWorking", config.vpnWorking ?: JSONObject.NULL)
                     put("vpnTestedAt", config.vpnTestedAt ?: JSONObject.NULL)
+                    put("authUsername", config.authUsername ?: JSONObject.NULL)
+                    put("authPassword", config.authPassword ?: JSONObject.NULL)
                 }
             )
         }
@@ -99,7 +101,9 @@ object ConfigStorage {
                             vpnLatencyMs = if (item.isNull("vpnLatencyMs")) null else item.optLong("vpnLatencyMs"),
                             vpnDownloadMbps = if (item.isNull("vpnDownloadMbps")) null else item.optDouble("vpnDownloadMbps"),
                             vpnWorking = if (item.isNull("vpnWorking")) null else item.optBoolean("vpnWorking"),
-                            vpnTestedAt = if (item.isNull("vpnTestedAt")) null else item.optLong("vpnTestedAt")
+                            vpnTestedAt = if (item.isNull("vpnTestedAt")) null else item.optLong("vpnTestedAt"),
+                            authUsername = item.optString("authUsername").takeIf { it.isNotBlank() && it != "null" },
+                            authPassword = item.optString("authPassword").takeIf { it.isNotBlank() && it != "null" }
                         )
                     )
                 }
