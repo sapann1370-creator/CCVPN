@@ -57,7 +57,11 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     companion object {
         const val ACTION_START = "com.ccvpn.app.action.START"
         const val ACTION_STOP = "com.ccvpn.app.action.STOP"
+        const val ACTION_BENCHMARK = "com.ccvpn.app.action.BENCHMARK"
+        const val ACTION_BENCHMARK_PROGRESS = "com.ccvpn.app.action.BENCHMARK_PROGRESS"
+        const val ACTION_BENCHMARK_FINISHED = "com.ccvpn.app.action.BENCHMARK_FINISHED"
         const val EXTRA_CONFIG = "config_json"
+        const val EXTRA_CONFIGS = "configs_json"
         private const val CHANNEL_ID = "ccvpn_vpn"
         private const val NOTIFICATION_ID = 4101
         private const val TAG = "CCVPNVpnService"
@@ -80,25 +84,27 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             stopTunnel()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_BENCHMARK) {
+            val configs = intent.getStringExtra(EXTRA_CONFIGS)
+            if (configs.isNullOrBlank() || configs.length > 8 * 1024 * 1024) {
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            startForeground(NOTIFICATION_ID, notification("آماده‌سازی آزمون سرعت سرورها"))
+            serviceScope.launch { runBenchmark(configs) }
+            return START_NOT_STICKY
+        }
         val config = intent?.getStringExtra(EXTRA_CONFIG)
         if (config.isNullOrBlank() || config.length > 1024 * 1024) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
         activeConfig = config
-        startForeground(NOTIFICATION_ID, notification("در حال راه‌اندازی تونل امن"))
+        startForeground(NOTIFICATION_ID, notification("در حال راه‌اندازی تونل"))
         serviceScope.launch {
             try {
-                if (!CCVPNApplication.libboxReady) {
-                    error(CCVPNApplication.libboxInitError ?: "هسته sing-box آماده نیست")
-                }
-                closeCommandServer()
-                val server = checkNotNull(newCommandServer(this@CCVPNVpnService, this@CCVPNVpnService)) {
-                    "ساخت CommandServer ناموفق بود"
-                }
-                server.start()
-                commandServer = server
-                server.startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
+                ensureCommandServer()
+                serverOrFail().startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
                 val tunnelTest = TunnelHealthCheck.run()
                 updateNotification("تونل تأیید شد · ${tunnelTest.downloadMbps.toInt()} Mbps · ${tunnelTest.exitIp}")
             } catch (error: Throwable) {
@@ -140,6 +146,87 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
+    }
+
+    private suspend fun ensureCommandServer() {
+        if (!CCVPNApplication.libboxReady) {
+            error(CCVPNApplication.libboxInitError ?: "هسته sing-box آماده نیست")
+        }
+        if (commandServer != null) return
+        val server = checkNotNull(newCommandServer(this, this)) {
+            "ساخت CommandServer ناموفق بود"
+        }
+        server.start()
+        commandServer = server
+    }
+
+    private fun serverOrFail(): CommandServer =
+        checkNotNull(commandServer) { "CommandServer آماده نیست" }
+
+    private suspend fun runBenchmark(rawConfigs: String) {
+        var bestConfig: String? = null
+        var bestId: String? = null
+        var bestSpeed = -1.0
+        var tested = 0
+        try {
+            ensureCommandServer()
+            val entries = org.json.JSONArray(rawConfigs)
+            require(entries.length() in 1..100) { "تعداد کانفیگ‌های آزمون باید بین ۱ تا ۱۰۰ باشد" }
+            for (index in 0 until entries.length()) {
+                val entry = entries.getJSONObject(index)
+                val id = entry.getString("id")
+                val remark = entry.optString("remark", id).take(36)
+                val config = entry.getString("config")
+                require(config.length <= 1024 * 1024) { "حجم تنظیمات یک سرور بیش از حد مجاز است" }
+                activeConfig = config
+                updateNotification("آزمون VPN ${index + 1}/${entries.length()} · $remark")
+                try {
+                    serverOrFail().startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
+                    val result = TunnelHealthCheck.run(1024L * 1024L)
+                    updateStoredBenchmark(id, result, true)
+                    if (result.downloadMbps > bestSpeed) {
+                        bestSpeed = result.downloadMbps
+                        bestConfig = config
+                        bestId = id
+                    }
+                    tested++
+                    sendBenchmarkUpdate("آزمون $tested از ${entries.length()} · $remark · ${"%.2f".format(java.util.Locale.US, result.downloadMbps)} Mbps")
+                } catch (error: Throwable) {
+                    Log.w(TAG, "VPN benchmark failed for $remark", error)
+                    updateStoredBenchmark(id, null, false)
+                    sendBenchmarkUpdate("سرور $remark در آزمون تونل ناموفق بود")
+                }
+            }
+            val selected = bestConfig ?: error("هیچ‌کدام از سرورها آزمون تونل را با موفقیت نگذرانند")
+            activeConfig = selected
+            serverOrFail().startOrReloadService(selected, OverrideOptions(false, emptyList(), emptyList()))
+            val finalResult = TunnelHealthCheck.run(1024L * 1024L)
+            if (bestId != null) updateStoredBenchmark(bestId!!, finalResult, true)
+            updateNotification("بهترین سرور انتخاب شد · ${finalResult.downloadMbps.toInt()} Mbps")
+            sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون تمام شد؛ $tested سرور بررسی شد. بهترین سرعت: ${"%.2f".format(java.util.Locale.US, finalResult.downloadMbps)} Mbps"))
+        } catch (error: Throwable) {
+            Log.e(TAG, "VPN benchmark failed", error)
+            updateNotification("آزمون سرعت ناموفق: ${error.message ?: "خطای ناشناخته"}")
+            sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون کامل نشد: ${error.message ?: "خطای ناشناخته"}"))
+            if (bestConfig == null) stopTunnel()
+        }
+    }
+
+    private fun updateStoredBenchmark(id: String, result: TunnelHealthResult?, working: Boolean) {
+        val current = ConfigStorage.load(this)
+        val updated = current.map { item ->
+            if (item.id != id) item else item.copy(
+                vpnLatencyMs = result?.latencyMs,
+                vpnDownloadMbps = result?.downloadMbps,
+                vpnWorking = working,
+                vpnTestedAt = System.currentTimeMillis()
+            )
+        }
+        ConfigStorage.save(this, updated)
+    }
+
+    private fun sendBenchmarkUpdate(message: String) {
+        sendBroadcast(Intent(ACTION_BENCHMARK_PROGRESS).setPackage(packageName).putExtra("message", message))
     }
 
     private fun closeCommandServer() {
