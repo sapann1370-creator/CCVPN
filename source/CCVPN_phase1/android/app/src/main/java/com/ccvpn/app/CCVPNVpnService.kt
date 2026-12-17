@@ -183,6 +183,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     private suspend fun runBenchmark(rawConfigs: String) {
         val successful = mutableListOf<Triple<String, String, Double>>()
         var tested = 0
+        var benchmarkConfigs = ConfigStorage.load(this)
         var completed = false
         try {
             ensureCommandServer()
@@ -200,14 +201,14 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 try {
                     serverOrFail().startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
                     val result = TunnelHealthCheck.run(1024L * 1024L)
-                    updateStoredBenchmark(id, result, true)
+                    benchmarkConfigs = applyBenchmarkResult(benchmarkConfigs, id, result, true)
                     successful.add(Triple(config, id, result.downloadMbps))
                     sendBenchmarkUpdate("آزمون $tested از ${entries.length()} · $remark · ${"%.2f".format(java.util.Locale.US, result.downloadMbps)} Mbps")
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
                     Log.w(TAG, "VPN benchmark failed for $remark (${error.javaClass.simpleName})")
-                    updateStoredBenchmark(id, null, false)
+                    benchmarkConfigs = applyBenchmarkResult(benchmarkConfigs, id, null, false)
                     sendBenchmarkUpdate("سرور $remark در آزمون تونل ناموفق بود")
                 }
             }
@@ -224,20 +225,23 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                     throw cancelled
                 } catch (error: Exception) {
                     Log.w(TAG, "Final VPN recheck failed for " + candidate.second.take(24) + " (" + error.javaClass.simpleName + ")")
-                    updateStoredBenchmark(candidate.second, null, false)
+                    benchmarkConfigs = applyBenchmarkResult(benchmarkConfigs, candidate.second, null, false)
                 }
             }
             val chosen = selected ?: error("هیچ‌کدام از سرورها آزمون نهایی تونل را نگذرانند")
             val confirmed = finalResult ?: error("آزمون نهایی نتیجه‌ای نداشت")
-            updateStoredBenchmark(chosen.second, confirmed, true)
+            benchmarkConfigs = applyBenchmarkResult(benchmarkConfigs, chosen.second, confirmed, true)
+            ConfigStorage.save(this, benchmarkConfigs)
             publishConnectionStatus("بهترین سرور انتخاب شد · " + confirmed.downloadMbps.toInt() + " Mbps")
             completed = true
             val speedLabel = "%.2f".format(java.util.Locale.US, confirmed.downloadMbps)
             sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون تمام شد؛ " + tested + " سرور بررسی شد. بهترین سرعت تأییدشده: " + speedLabel + " Mbps"))
         } catch (cancelled: CancellationException) {
+            runCatching { ConfigStorage.save(this, benchmarkConfigs) }
             sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون توسط کاربر متوقف شد."))
             throw cancelled
         } catch (error: Throwable) {
+            runCatching { ConfigStorage.save(this, benchmarkConfigs) }
             Log.e(TAG, "VPN benchmark failed (${error.javaClass.simpleName})")
             publishConnectionStatus("آزمون سرعت ناموفق: ${error.message ?: "خطای ناشناخته"}")
             sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون کامل نشد: ${error.message ?: "خطای ناشناخته"}"))
@@ -245,17 +249,18 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         }
     }
 
-    private fun updateStoredBenchmark(id: String, result: TunnelHealthResult?, working: Boolean) {
-        val current = ConfigStorage.load(this)
-        val updated = current.map { item ->
-            if (item.stableKey != id) item else item.copy(
-                vpnLatencyMs = result?.latencyMs,
-                vpnDownloadMbps = result?.downloadMbps,
-                vpnWorking = working,
-                vpnTestedAt = System.currentTimeMillis()
-            )
-        }
-        ConfigStorage.save(this, updated)
+    private fun applyBenchmarkResult(
+        configs: List<CollectedConfig>,
+        id: String,
+        result: TunnelHealthResult?,
+        working: Boolean
+    ): List<CollectedConfig> = configs.map { item ->
+        if (item.stableKey != id) item else item.copy(
+            vpnLatencyMs = result?.latencyMs,
+            vpnDownloadMbps = result?.downloadMbps,
+            vpnWorking = working,
+            vpnTestedAt = System.currentTimeMillis()
+        )
     }
 
     private fun sendBenchmarkUpdate(message: String) {
