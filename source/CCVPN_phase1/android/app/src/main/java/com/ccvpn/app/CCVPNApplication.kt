@@ -54,7 +54,7 @@ class CCVPNApplication : Application() {
                         commandServerListenPort = 0,
                         commandServerSecret = "",
                         logMaxLines = 3000,
-                        debug = BuildConfig.DEBUG,
+                        debug = false,
                         crashReportSource = "CCVPN",
                         appVersion = BuildConfig.VERSION_CODE.toString(),
                         appMarketingVersion = BuildConfig.VERSION_NAME,
