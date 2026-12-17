@@ -130,6 +130,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun onBind(intent: Intent): IBinder? = super.onBind(intent)
 
     override fun onRevoke() {
+        benchmarkJob?.cancel()
         stopTunnel()
         super.onRevoke()
     }
