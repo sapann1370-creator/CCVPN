@@ -86,7 +86,7 @@ class VpnProfileImporterTest {
 
     @Test
     fun openVpnExternalCertificateFilesAreRejected() {
-        val profile = openVpnProfile.replace("<ca>", "ca ca.crt\n<ca>")
+        val profile = openVpnProfile.replace(Regex("(?is)<ca>.*?</ca>"), "ca ca.crt")
         assertRejected { VpnProfileImporter.parse(profile, "external-ca.ovpn") }
     }
 
