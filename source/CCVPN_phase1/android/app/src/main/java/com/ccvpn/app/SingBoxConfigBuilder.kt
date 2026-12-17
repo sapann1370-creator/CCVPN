@@ -105,6 +105,7 @@ object SingBoxConfigBuilder {
 
     private fun shadowsocks(link: String): JSONObject {
         val uri = URI(link.substringBefore('#'))
+        require(query(uri.rawQuery)["plugin"].isNullOrBlank()) { "افزونه‌های Shadowsocks فعلاً پشتیبانی نمی‌شوند" }
         var userInfo = uri.rawUserInfo
         var host = uri.host
         var port = uri.port
@@ -134,7 +135,9 @@ object SingBoxConfigBuilder {
         val out = base("hysteria2", uri.host, uri.port).put("password", auth)
         addTls(out, q, true)
         q["obfs"]?.takeIf { it.isNotBlank() }?.let { type ->
-            out.put("obfs", JSONObject().put("type", type).put("password", q["obfs-password"] ?: ""))
+            val password = q["obfs-password"].orEmpty()
+            require(password.isNotBlank()) { "رمز obfs در Hysteria2 موجود نیست" }
+            out.put("obfs", JSONObject().put("type", type).put("password", password))
         }
         return out
     }
@@ -179,8 +182,9 @@ object SingBoxConfigBuilder {
             tls.put("utls", JSONObject().put("enabled", true).put("fingerprint", it))
         }
         if (q["security"] == "reality" || (!q["pbk"].isNullOrBlank())) {
-            val reality = JSONObject().put("enabled", true)
-            q["pbk"]?.takeIf { it.isNotBlank() }?.let { reality.put("public_key", it) }
+            val publicKey = q["pbk"].orEmpty()
+            require(publicKey.isNotBlank()) { "کلید عمومی Reality (pbk) موجود نیست" }
+            val reality = JSONObject().put("enabled", true).put("public_key", publicKey)
             q["sid"]?.takeIf { it.isNotBlank() }?.let { reality.put("short_id", it) }
             tls.put("reality", reality)
         }
@@ -189,7 +193,10 @@ object SingBoxConfigBuilder {
 
     private fun addTransport(out: JSONObject, q: Map<String, String>) {
         val type = q["type"]?.lowercase() ?: return
-        if (type !in setOf("ws", "grpc", "http", "httpupgrade")) return
+        if (type in setOf("tcp", "raw")) return
+        require(type in setOf("ws", "grpc", "http", "httpupgrade")) {
+            "انتقال $type در این نسخه پشتیبانی نمی‌شود"
+        }
         val transport = JSONObject().put("type", type)
         q["path"]?.takeIf { it.isNotBlank() }?.let { transport.put("path", it) }
         q["serviceName"]?.takeIf { it.isNotBlank() }?.let { transport.put("service_name", it) }
