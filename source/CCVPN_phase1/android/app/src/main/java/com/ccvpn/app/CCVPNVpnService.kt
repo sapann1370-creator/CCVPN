@@ -39,6 +39,7 @@ import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
 import io.nekohasekai.libbox.newCommandServer
+import io.nekohasekai.libbox.findConnectionOwner as libboxFindConnectionOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -406,15 +407,17 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         destinationAddress: String,
         destinationPort: Int
     ): ConnectionOwner {
-        val uid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            runCatching {
+        val uid = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 getSystemService(ConnectivityManager::class.java).getConnectionOwnerUid(
                     ipProtocol,
                     InetSocketAddress(sourceAddress, sourcePort),
                     InetSocketAddress(destinationAddress, destinationPort)
                 )
-            }.getOrDefault(Process.INVALID_UID)
-        } else Process.INVALID_UID
+            } else {
+                libboxFindConnectionOwner(ipProtocol, sourceAddress, sourcePort, destinationAddress, destinationPort).userId
+            }
+        }.getOrDefault(Process.INVALID_UID)
         val packages = if (uid != Process.INVALID_UID) packageManager.getPackagesForUid(uid)?.toList().orEmpty() else emptyList()
         return ConnectionOwner(uid, packages.firstOrNull() ?: "", "", emptyList(), packages)
     }
@@ -515,12 +518,19 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> InterfaceTypeEthernet
                 else -> InterfaceTypeOther
             }
-            val flags = if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
+            var flags = if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
                 OsConstants.IFF_UP or OsConstants.IFF_RUNNING
             } else 0
+            if (systemInterface.isLoopback) flags = flags or OsConstants.IFF_LOOPBACK
+            if (systemInterface.isPointToPoint) flags = flags or OsConstants.IFF_POINTOPOINT
+            if (runCatching { systemInterface.supportsMulticast() }.getOrDefault(false)) {
+                flags = flags or OsConstants.IFF_MULTICAST
+            }
             val gateways = link.routes
                 .filter { it.destination.prefixLength == 0 }
-                .mapNotNull { it.gateway?.hostAddress }
+                .mapNotNull { it.gateway }
+                .filterNot { it.isAnyLocalAddress }
+                .mapNotNull { it.hostAddress }
                 .filter { it.isNotBlank() }
             interfaces.add(
                 LibboxNetworkInterface(
