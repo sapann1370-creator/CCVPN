@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -82,6 +83,9 @@ fun CcVpnApp() {
     var connectionMessage by remember { mutableStateOf("برای اتصال، ابتدا کانفیگ‌ها را دریافت و بررسی کنید.") }
     var pendingConfig by remember { mutableStateOf<String?>(null) }
     var pendingBenchmark by remember { mutableStateOf<String?>(null) }
+    var pendingOpenVpn by remember { mutableStateOf<CollectedConfig?>(null) }
+    var openVpnUsername by remember { mutableStateOf("") }
+    var openVpnPassword by remember { mutableStateOf("") }
     var benchmarkMessage by remember { mutableStateOf("آزمون واقعی سرعت تا ۱۰۰ سرور؛ مصرف داده می‌تواند تا حدود ۱۰۰ مگابایت باشد.") }
     var benchmarking by remember { mutableStateOf(false) }
     DisposableEffect(context) {
@@ -111,6 +115,13 @@ fun CcVpnApp() {
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         onDispose { context.unregisterReceiver(receiver) }
     }
+    fun saveImportedProfile(imported: CollectedConfig) {
+        SingBoxConfigBuilder.build(imported)
+        val updated = configs.filterNot { it.stableKey == imported.stableKey } + imported
+        configs = updated
+        ConfigStorage.save(context, updated)
+        collectMessage = "پروفایل " + imported.protocol + " وارد شد؛ برای بررسی و رتبه‌بندی، آزمون اولیه و سپس آزمون واقعی تونل را اجرا کنید."
+    }
     val profileImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
@@ -131,10 +142,16 @@ fun CcVpnApp() {
                     ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
                     ?: uri.lastPathSegment.orEmpty()
                 val imported = VpnProfileImporter.parse(raw, name)
-                SingBoxConfigBuilder.build(imported)
-                configs = (configs.filterNot { it.stableKey == imported.stableKey } + imported)
-                ConfigStorage.save(context, configs)
-                collectMessage = "پروفایل ${imported.protocol} وارد شد؛ برای بررسی و رتبه‌بندی آن، آزمون اولیه و سپس آزمون واقعی تونل را اجرا کنید."
+                val needsCredentials = imported.protocol == "OPENVPN" &&
+                    Regex("(?im)^\\s*auth-user-pass(?:\\s+.*)?$").containsMatchIn(raw)
+                if (needsCredentials) {
+                    pendingOpenVpn = imported
+                    openVpnUsername = ""
+                    openVpnPassword = ""
+                    collectMessage = "این پروفایل OpenVPN به اطلاعات ورود نیاز دارد."
+                } else {
+                    saveImportedProfile(imported)
+                }
             } catch (error: Exception) {
                 collectMessage = "وارد کردن پروفایل ناموفق بود: ${error.message ?: "فایل نامعتبر"}"
             }
@@ -360,6 +377,61 @@ fun CcVpnApp() {
                 1 -> CountriesScreen(padding, configs)
                 2 -> TopScreen(padding, configs)
                 else -> SettingsScreen(padding, libboxReadyState, libboxInitErrorState)
+            }
+            pendingOpenVpn?.let { profile ->
+                AlertDialog(
+                    onDismissRequest = {
+                        pendingOpenVpn = null
+                        openVpnUsername = ""
+                        openVpnPassword = ""
+                    },
+                    title = { Text("اطلاعات ورود OpenVPN") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("این فایل برای اتصال به نام‌کاربری و رمز عبور نیاز دارد. اطلاعات فقط به‌صورت رمزنگاری‌شده روی گوشی ذخیره می‌شوند.")
+                            OutlinedTextField(
+                                value = openVpnUsername,
+                                onValueChange = { openVpnUsername = it },
+                                label = { Text("نام کاربری") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = openVpnPassword,
+                                onValueChange = { openVpnPassword = it },
+                                label = { Text("رمز عبور") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val username = openVpnUsername.trim()
+                            val password = openVpnPassword
+                            if (username.isBlank() || password.isBlank()) {
+                                collectMessage = "نام کاربری و رمز عبور را وارد کنید."
+                            } else {
+                                try {
+                                    saveImportedProfile(profile.copy(authUsername = username, authPassword = password))
+                                    pendingOpenVpn = null
+                                    openVpnUsername = ""
+                                    openVpnPassword = ""
+                                } catch (error: Exception) {
+                                    collectMessage = "ذخیره پروفایل ناموفق بود: " + (error.message ?: "خطای نامشخص")
+                                }
+                            }
+                        }) { Text("ذخیره پروفایل") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            pendingOpenVpn = null
+                            openVpnUsername = ""
+                            openVpnPassword = ""
+                        }) { Text("انصراف") }
+                    }
+                )
             }
         }
     }
