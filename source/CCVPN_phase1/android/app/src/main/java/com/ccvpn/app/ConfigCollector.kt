@@ -25,7 +25,12 @@ data class CollectedConfig(
     val port: Int,
     val remark: String,
     val countryCode: String?,
-    val source: String = ""
+    val source: String = "",
+    val ipAddress: String? = null,
+    val countryName: String? = null,
+    val tcpLatencyMs: Long? = null,
+    val tcpReachable: Boolean? = null,
+    val lastTestAt: Long? = null
 )
 
 data class CollectionReport(val configs: List<CollectedConfig>, val successfulSources: Int, val failedSources: Int, val emptySources: Int)
