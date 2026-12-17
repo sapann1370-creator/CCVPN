@@ -1,8 +1,14 @@
 package com.ccvpn.app
 
+import android.app.Activity
+import android.content.Intent
+import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,6 +49,53 @@ fun CcVpnApp() {
     var collectMessage by remember { mutableStateOf("برای دریافت کانفیگ‌های عمومی، دکمه زیر را بزنید.") }
     var auditing by remember { mutableStateOf(false) }
     var auditMessage by remember { mutableStateOf("پس از دریافت کانفیگ‌ها، بررسی اولیه سرورها را اجرا کنید.") }
+    var connectionMessage by remember { mutableStateOf("برای اتصال، ابتدا کانفیگ‌ها را دریافت و بررسی کنید.") }
+    var pendingConfig by remember { mutableStateOf<String?>(null) }
+    val vpnPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val config = pendingConfig
+        if (result.resultCode == Activity.RESULT_OK && !config.isNullOrBlank()) {
+            val intent = Intent(context, CCVPNVpnService::class.java).apply {
+                action = CCVPNVpnService.ACTION_START
+                putExtra(CCVPNVpnService.EXTRA_CONFIG, config)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+            connectionMessage = "درخواست اتصال ارسال شد؛ نتیجه راه‌اندازی در اعلان CCVPN نمایش داده می‌شود."
+        } else {
+            connectionMessage = "مجوز VPN صادر نشد؛ اتصال شروع نشد."
+        }
+        pendingConfig = null
+    }
+    fun startVpn() {
+        val candidate = configs.filter { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) }
+            .minByOrNull { it.tcpLatencyMs ?: Long.MAX_VALUE }
+        if (candidate == null) {
+            connectionMessage = "سرور قابل‌استفاده‌ای پیدا نشد. کانفیگ‌های پشتیبانی‌شده را دریافت و بررسی کنید."
+            return
+        }
+        try {
+            val config = SingBoxConfigBuilder.build(candidate)
+            pendingConfig = config
+            val permissionIntent = VpnService.prepare(context)
+            if (permissionIntent == null) {
+                val intent = Intent(context, CCVPNVpnService::class.java).apply {
+                    action = CCVPNVpnService.ACTION_START
+                    putExtra(CCVPNVpnService.EXTRA_CONFIG, config)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+                connectionMessage = "درخواست اتصال به ${candidate.remark} ارسال شد."
+                pendingConfig = null
+            } else {
+                vpnPermissionLauncher.launch(permissionIntent)
+            }
+        } catch (error: Exception) {
+            pendingConfig = null
+            connectionMessage = "ساخت تنظیمات اتصال ناموفق بود: ${error.message ?: "کانفیگ نامعتبر"}"
+        }
+    }
+    fun stopVpn() {
+        context.startService(Intent(context, CCVPNVpnService::class.java).setAction(CCVPNVpnService.ACTION_STOP))
+        connectionMessage = "درخواست قطع اتصال ارسال شد."
+    }
     val scope = rememberCoroutineScope()
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -80,7 +133,7 @@ fun CcVpnApp() {
         ) { padding ->
             when (selectedTab) {
                 0 -> HomeScreen(
-                    padding, configs, collecting, collectMessage, auditing, auditMessage,
+                    padding, configs, collecting, collectMessage, auditing, auditMessage, connectionMessage,\n                    onConnect = { startVpn() }, onDisconnect = { stopVpn() },
                     onCollect = {
                         scope.launch {
                             collecting = true
@@ -129,7 +182,7 @@ fun CcVpnApp() {
 }
 
 @Composable
-private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, auditing: Boolean, auditMessage: String, onCollect: () -> Unit, onAudit: () -> Unit) {
+private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, auditing: Boolean, auditMessage: String, connectionMessage: String, onConnect: () -> Unit, onDisconnect: () -> Unit, onCollect: () -> Unit, onAudit: () -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -153,11 +206,11 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
         item { Text("وضعیت اتصال", color = Muted, fontSize = 14.sp) }
         item {
             Text(
-                "موتور اتصال هنوز آماده نیست",
+                "اتصال با هسته sing-box",
                 color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold
             )
         }
-        item { Text("تا تکمیل و آزمایش موتور VPN، اتصال غیرفعال است.", color = Muted, fontSize = 11.sp) }
+        item { Text("کانفیگ‌های عمومی ناشناس‌اند؛ اتصال فقط پس از بررسی اولیه TCP قابل درخواست است.", color = Muted, fontSize = 11.sp) }
         item { Spacer(Modifier.height(26.dp)) }
         item {
             Surface(
