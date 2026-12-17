@@ -60,6 +60,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         const val ACTION_BENCHMARK = "com.ccvpn.app.action.BENCHMARK"
         const val ACTION_BENCHMARK_PROGRESS = "com.ccvpn.app.action.BENCHMARK_PROGRESS"
         const val ACTION_BENCHMARK_FINISHED = "com.ccvpn.app.action.BENCHMARK_FINISHED"
+        const val ACTION_CONNECTION_STATUS = "com.ccvpn.app.action.CONNECTION_STATUS"
         const val EXTRA_CONFIG = "config_json"
         const val EXTRA_CONFIGS = "configs_json"
         private const val CHANNEL_ID = "ccvpn_vpn"
@@ -107,10 +108,10 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 ensureCommandServer()
                 serverOrFail().startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
                 val tunnelTest = TunnelHealthCheck.run()
-                updateNotification("تونل تأیید شد · ${tunnelTest.downloadMbps.toInt()} Mbps · ${tunnelTest.exitIp}")
+                publishConnectionStatus("تونل تأیید شد · ${tunnelTest.downloadMbps.toInt()} Mbps · ${tunnelTest.exitIp}")
             } catch (error: Throwable) {
                 Log.e(TAG, "VPN start failed", error)
-                updateNotification("اتصال ناموفق: ${error.message ?: "خطای ناشناخته"}")
+                publishConnectionStatus("اتصال ناموفق: ${error.message ?: "خطای ناشناخته"}")
                 stopTunnel()
             }
         }
@@ -209,12 +210,12 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             serverOrFail().startOrReloadService(selected, OverrideOptions(false, emptyList(), emptyList()))
             val finalResult = TunnelHealthCheck.run(1024L * 1024L)
             if (bestId != null) updateStoredBenchmark(bestId!!, finalResult, true)
-            updateNotification("بهترین سرور انتخاب شد · ${finalResult.downloadMbps.toInt()} Mbps")
+            publishConnectionStatus("بهترین سرور انتخاب شد · ${finalResult.downloadMbps.toInt()} Mbps")
             completed = true
             sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون تمام شد؛ $tested سرور بررسی شد. بهترین سرعت: ${"%.2f".format(java.util.Locale.US, finalResult.downloadMbps)} Mbps"))
         } catch (error: Throwable) {
             Log.e(TAG, "VPN benchmark failed", error)
-            updateNotification("آزمون سرعت ناموفق: ${error.message ?: "خطای ناشناخته"}")
+            publishConnectionStatus("آزمون سرعت ناموفق: ${error.message ?: "خطای ناشناخته"}")
             sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون کامل نشد: ${error.message ?: "خطای ناشناخته"}"))
             if (!completed) stopTunnel()
         }
@@ -272,6 +273,11 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 .setOngoing(true)
                 .build()
         }
+
+    private fun publishConnectionStatus(message: String) {
+        updateNotification(message)
+        sendBroadcast(Intent(ACTION_CONNECTION_STATUS).setPackage(packageName).putExtra("message", message))
+    }
 
     private fun updateNotification(message: String) {
         getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(message))
