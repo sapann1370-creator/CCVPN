@@ -613,6 +613,7 @@ private fun SettingsScreen(padding: PaddingValues, libboxReady: Boolean, libboxE
         Text("WireGuard و OpenVPN از طریق وارد کردن فایل محلی .conf و .ovpn قابل استفاده‌اند؛ پروفایل‌های دارای فایل جانبی یا ورود نام‌کاربری/رمز OpenVPN فعلاً پذیرفته نمی‌شوند.", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
         Text("تشخیص کشور با ipwho.is انجام می‌شود. آزمون تونل از Cloudflare استفاده می‌کند و IP خروجی VPN برای سرویس آزمون قابل مشاهده است. آزمون گروهی تا ۱۰۰ مگابایت داده مصرف می‌کند.", color = Muted, fontSize = 11.sp)
+        Text("لینک‌ها، رمزها و کلیدهای خصوصی پروفایل‌های ذخیره‌شده با AES-GCM و Android Keystore روی خود گوشی رمزنگاری می‌شوند.", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
         Text(if (libboxReady) "هسته sing-box بارگذاری شده؛ آداپتور سرویس VPN و مسیر درخواست مجوز اضافه شده‌اند، اما هنوز روی دستگاه آزمایش نشده‌اند." else "هسته sing-box بارگذاری نشد: ${libboxError ?: "وضعیت در حال بررسی یا نامشخص"}", color = if (libboxReady) Green else Muted, fontSize = 11.sp)
         Spacer(Modifier.height(8.dp))
