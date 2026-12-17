@@ -2,6 +2,7 @@ package com.ccvpn.app
 
 import android.text.Html
 import android.util.Base64
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -82,6 +83,8 @@ object ConfigCollector {
                                 if (!parsed.containsKey(key)) parsed[key] = item
                             }
                             SourceResult(parsed.values.toList(), false)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
                         } catch (_: Exception) {
                             // One unavailable feed must not cancel the other sources.
                             SourceResult(emptyList(), true)
@@ -156,8 +159,8 @@ object ConfigCollector {
         val line = raw.trim()
         val lower = line.lowercase(Locale.ROOT)
         val protocol = listOf(
-            "vless", "vmess", "trojan", "ss", "ssr", "hysteria2", "hysteria",
-            "tuic", "socks5", "socks", "http", "https"
+            "vless", "vmess", "trojan", "ss", "hysteria2", "hysteria",
+            "tuic", "socks5", "socks"
         ).firstOrNull { lower.startsWith("$it://") } ?: return null
 
         return try {
@@ -172,13 +175,16 @@ object ConfigCollector {
                 val json = JSONObject(jsonText)
                 val host = json.optString("add").takeIf { it.isNotBlank() } ?: return null
                 val port = json.optString("port").toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
-                val id = json.optString("id", host)
+                val id = json.optString("id").takeIf { it.isNotBlank() } ?: return null
                 return CollectedConfig(id, line, "VMESS", host, port, remark.ifBlank { host }, countryFrom(remark), source)
             }
 
             val parsedUri = if (protocol == "ss") parseShadowsocksUri(line) else URI(line.substringBefore('#'))
             val host = parsedUri.host?.takeIf { it.isNotBlank() } ?: return null
             val port = parsedUri.port.takeIf { it in 1..65535 } ?: return null
+            if (protocol in setOf("vless", "trojan", "hysteria2", "hysteria", "tuic") &&
+                parsedUri.userInfo.isNullOrBlank()
+            ) return null
             val id = parsedUri.userInfo?.take(48) ?: host
             CollectedConfig(
                 id = id,
