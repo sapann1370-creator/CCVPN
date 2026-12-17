@@ -79,9 +79,14 @@ class VpnProfileImporterTest {
     }
 
     @Test
-    fun openVpnExternalCredentialsAreRejected() {
+    fun openVpnCredentialsAreRequiredAndAddedToEndpoint() {
         val profile = openVpnProfile + "\nauth-user-pass credentials.txt"
-        assertRejected { VpnProfileImporter.parse(profile, "needs-login.ovpn") }
+        val imported = VpnProfileImporter.parse(profile, "needs-login.ovpn")
+        assertRejected { SingBoxEndpointProfiles.buildOpenVpn(imported.uri) }
+        val root = JSONObject(SingBoxEndpointProfiles.buildOpenVpn(imported.uri, "vpn-user", "vpn-pass"))
+        val endpoint = root.getJSONArray("endpoints").getJSONObject(0)
+        assertEquals("vpn-user", endpoint.getString("username"))
+        assertEquals("vpn-pass", endpoint.getString("password"))
     }
 
     @Test
