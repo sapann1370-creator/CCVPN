@@ -67,6 +67,8 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     @Volatile private var commandServer: CommandServer? = null
     @Volatile private var activeConfig: String? = null
     @Volatile private var tunnelDescriptor: android.os.ParcelFileDescriptor? = null
+    @Volatile private var defaultInterfaceListener: InterfaceUpdateListenerRef? = null
+    @Volatile private var defaultNetworkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -121,6 +123,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
     override fun onDestroy() {
         serviceScope.cancel()
+        closeDefaultInterfaceMonitor(defaultInterfaceListener)
         tunnelDescriptor?.close()
         tunnelDescriptor = null
         commandServer?.let { server ->
@@ -295,22 +298,80 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListenerRef?) {
+        closeDefaultInterfaceMonitor(defaultInterfaceListener)
+        defaultInterfaceListener = listener
         val connectivity = getSystemService(ConnectivityManager::class.java)
-        val network = connectivity.activeNetwork ?: return
-        val link = connectivity.getLinkProperties(network) ?: return
-        val capabilities = connectivity.getNetworkCapabilities(network) ?: return
-        val name = link.interfaceName ?: return
-        val index = runCatching { JavaNetworkInterface.getByName(name)?.index ?: 0 }.getOrDefault(0)
-        listener?.updateDefaultInterface(
-            name,
-            index,
-            !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED),
-            false
-        )
+
+        fun publish(network: android.net.Network?) {
+            val activeListener = defaultInterfaceListener ?: return
+            if (network == null) {
+                runCatching { activeListener.updateDefaultInterface("", -1, false, false) }
+                return
+            }
+            val link = connectivity.getLinkProperties(network)
+            val capabilities = connectivity.getNetworkCapabilities(network)
+            val name = link?.interfaceName
+            val index = if (name.isNullOrBlank()) -1 else {
+                runCatching { JavaNetworkInterface.getByName(name)?.index ?: -1 }.getOrDefault(-1)
+            }
+            if (name.isNullOrBlank() || index < 0) {
+                runCatching { activeListener.updateDefaultInterface("", -1, false, false) }
+                return
+            }
+            runCatching {
+                activeListener.updateDefaultInterface(
+                    name,
+                    index,
+                    capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false,
+                    false
+                )
+            }.onFailure { Log.w(TAG, "Default network update failed", it) }
+        }
+
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) = publish(network)
+            override fun onLost(network: android.net.Network) {
+                publish(connectivity.activeNetwork)
+            }
+            override fun onLinkPropertiesChanged(
+                network: android.net.Network,
+                linkProperties: android.net.LinkProperties
+            ) {
+                if (network == connectivity.activeNetwork) publish(network)
+            }
+            override fun onCapabilitiesChanged(
+                network: android.net.Network,
+                networkCapabilities: NetworkCapabilities
+            ) {
+                if (network == connectivity.activeNetwork) publish(network)
+            }
+        }
+        defaultNetworkCallback = callback
+        runCatching { connectivity.registerDefaultNetworkCallback(callback) }
+            .onSuccess { publish(connectivity.activeNetwork) }
+            .onFailure {
+                defaultNetworkCallback = null
+                defaultInterfaceListener = null
+                listener?.close()
+                Log.e(TAG, "Could not monitor default network", it)
+            }
     }
 
     override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListenerRef?) {
-        listener?.close()
+        val current = defaultInterfaceListener
+        if (listener != null && current !== listener) {
+            listener.close()
+            return
+        }
+        defaultInterfaceListener = null
+        val callback = defaultNetworkCallback
+        defaultNetworkCallback = null
+        if (callback != null) {
+            runCatching {
+                getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback)
+            }
+        }
+        current?.close()
     }
 
     override fun getInterfaces(): List<LibboxNetworkInterface> {
