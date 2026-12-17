@@ -69,9 +69,9 @@ object ConfigStorage {
                 decrypt(encrypted)
             } else {
                 prefs.getString(KEY_ITEMS_LEGACY, null) ?: return emptyList()
-            }
+val parsed: List<CollectedConfig> = try {
         } catch (_: Exception) {
-            return emptyList()
+buildList<CollectedConfig> {
         }
 
         val parsed = try {
