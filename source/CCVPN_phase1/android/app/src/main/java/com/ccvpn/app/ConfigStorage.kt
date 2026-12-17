@@ -25,6 +25,11 @@ object ConfigStorage {
                     put("remark", config.remark)
                     put("countryCode", config.countryCode ?: JSONObject.NULL)
                     put("source", config.source)
+                    put("ipAddress", config.ipAddress ?: JSONObject.NULL)
+                    put("countryName", config.countryName ?: JSONObject.NULL)
+                    put("tcpLatencyMs", config.tcpLatencyMs ?: JSONObject.NULL)
+                    put("tcpReachable", config.tcpReachable ?: JSONObject.NULL)
+                    put("lastTestAt", config.lastTestAt ?: JSONObject.NULL)
                 }
             )
         }
@@ -58,7 +63,12 @@ object ConfigStorage {
                             port = port,
                             remark = item.optString("remark", host),
                             countryCode = country,
-                            source = item.optString("source")
+                            source = item.optString("source"),
+                            ipAddress = item.optString("ipAddress").takeIf { it.isNotBlank() && it != "null" },
+                            countryName = item.optString("countryName").takeIf { it.isNotBlank() && it != "null" },
+                            tcpLatencyMs = if (item.isNull("tcpLatencyMs")) null else item.optLong("tcpLatencyMs"),
+                            tcpReachable = if (item.isNull("tcpReachable")) null else item.optBoolean("tcpReachable"),
+                            lastTestAt = if (item.isNull("lastTestAt")) null else item.optLong("lastTestAt")
                         )
                     )
                 }
