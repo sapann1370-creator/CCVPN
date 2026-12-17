@@ -1,0 +1,161 @@
+package com.ccvpn.app
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Converts imported WireGuard and OpenVPN profiles to sing-box endpoint configs. */
+object SingBoxEndpointProfiles {
+    fun buildWireGuard(raw: String): String {
+        val sections = VpnProfileImporter.parseIni(raw)
+        val iface = sections["interface"] ?: error("بخش Interface موجود نیست")
+        val addresses = iface["address"].orEmpty().split(',').map { it.trim() }.filter { it.isNotBlank() }
+        val privateKey = iface["privatekey"].orEmpty()
+        require(addresses.isNotEmpty() && privateKey.isNotBlank()) { "Address یا PrivateKey موجود نیست" }
+        val peers = JSONArray()
+        sections.filterKeys { it.startsWith("peer") }.values.forEach { peer ->
+            val (host, port) = VpnProfileImporter.parseEndpoint(peer["endpoint"].orEmpty())
+            val publicKey = peer["publickey"].orEmpty()
+            val allowedIps = peer["allowedips"].orEmpty().split(',').map { it.trim() }.filter { it.isNotBlank() }
+            require(publicKey.isNotBlank() && allowedIps.isNotEmpty()) { "PublicKey یا AllowedIPs همتا ناقص است" }
+            val item = JSONObject()
+                .put("address", host)
+                .put("port", port)
+                .put("public_key", publicKey)
+                .put("allowed_ips", JSONArray(allowedIps))
+            peer["presharedkey"]?.takeIf { it.isNotBlank() }?.let { item.put("pre_shared_key", it) }
+            peer["persistentkeepalive"]?.toIntOrNull()?.let { item.put("persistent_keepalive_interval", it) }
+            peers.put(item)
+        }
+        require(peers.length() > 0) { "هیچ همتای WireGuard موجود نیست" }
+        val endpoint = JSONObject()
+            .put("type", "wireguard")
+            .put("tag", "proxy")
+            .put("name", "CCVPN-WireGuard")
+            .put("address", JSONArray(addresses))
+            .put("private_key", privateKey)
+            .put("peers", peers)
+        iface["mtu"]?.toIntOrNull()?.let { endpoint.put("mtu", it) }
+        return root(endpoint)
+    }
+
+    fun buildOpenVpn(raw: String): String {
+        val lines = raw.lines()
+        fun values(name: String): List<String> = lines.mapNotNull { line ->
+            val trimmed = line.trim()
+            if (trimmed.isBlank() || trimmed.startsWith("#") || trimmed.startsWith(";")) return@mapNotNull null
+            val split = trimmed.split(Regex("\\s+"), limit = 2)
+            if (split.firstOrNull()?.equals(name, true) == true) split.getOrElse(1) { "" }.trim().trim('"') else null
+        }
+        fun block(name: String): String? {
+            val start = lines.indexOfFirst { it.trim().equals("<$name>", true) }
+            if (start < 0) return null
+            val end = (start + 1 until lines.size).firstOrNull { lines[it].trim().equals("</$name>", true) }
+                ?: error("بلوک <$name> ناقص است")
+            return lines.subList(start + 1, end).joinToString("\n").trim().takeIf { it.isNotBlank() }
+        }
+
+        require(values("auth-user-pass").isEmpty()) {
+            "پروفایل OpenVPN به نام‌کاربری/رمز خارجی نیاز دارد؛ این نوع ورود هنوز پشتیبانی نمی‌شود"
+        }
+        require(values("dev").none { it.equals("tap", true) }) { "فقط رابط TUN در OpenVPN پشتیبانی می‌شود" }
+        val remoteValues = values("remote")
+        require(remoteValues.isNotEmpty()) { "نشانی remote در پروفایل OpenVPN موجود نیست" }
+        val globalProtocol = values("proto").firstOrNull()?.lowercase() ?: "udp"
+        val servers = JSONArray()
+        remoteValues.forEach { value ->
+            val parts = value.split(Regex("\\s+"))
+            val host = parts.getOrNull(0).orEmpty()
+            val port = parts.getOrNull(1)?.toIntOrNull() ?: 1194
+            val protocol = parts.getOrNull(2)?.lowercase() ?: globalProtocol
+            require(host.isNotBlank() && port in 1..65535) { "نشانی سرور OpenVPN نامعتبر است" }
+            servers.put(
+                JSONObject()
+                    .put("server", host.trim('[', ']'))
+                    .put("server_port", port)
+                    .put("network", if (protocol.startsWith("tcp")) "tcp" else "udp")
+            )
+        }
+
+        val endpoint = JSONObject()
+            .put("type", "openvpn-client")
+            .put("tag", "proxy")
+            .put("mode", "tls")
+            .put("network", if (globalProtocol.startsWith("tcp")) "tcp" else "udp")
+            .put("servers", servers)
+
+        val tls = JSONObject()
+        block("ca")?.let { tls.put("certificate", JSONArray().put(it)) }
+        val clientCert = block("cert")
+        val clientKey = block("key")
+        require((clientCert == null) == (clientKey == null)) {
+            "گواهی client و کلید خصوصی آن باید هر دو وجود داشته باشند"
+        }
+        clientCert?.let { tls.put("client_certificate", JSONArray().put(it)) }
+        clientKey?.let { tls.put("client_key", JSONArray().put(it)) }
+
+        val tlsCryptV2 = block("tls-crypt-v2")
+        val tlsCrypt = block("tls-crypt")
+        val tlsAuth = block("tls-auth")
+        require(listOf(tlsCryptV2, tlsCrypt, tlsAuth).count { it != null } <= 1) {
+            "پروفایل چند روش ناسازگار TLS control-wrap دارد"
+        }
+        val wrap = when {
+            tlsCryptV2 != null -> "tls_crypt_v2" to tlsCryptV2
+            tlsCrypt != null -> "tls_crypt" to tlsCrypt
+            tlsAuth != null -> "tls_auth" to tlsAuth
+            else -> null
+        }
+        wrap?.let { (type, keyText) ->
+            val control = JSONObject().put("type", type).put("key", JSONArray().put(keyText))
+            values("key-direction").firstOrNull()?.let {
+                control.put("direction", if (it == "1") "client" else "server")
+            }
+            tls.put("control_wrap", control)
+        }
+        if (tls.length() > 0) endpoint.put("tls", tls)
+
+        values("cipher").firstOrNull()?.let { endpoint.put("cipher", it) }
+        values("auth").firstOrNull()?.let { endpoint.put("auth", it) }
+        values("data-ciphers").firstOrNull()?.let { value ->
+            val ciphers = value.split(':', ',').map { it.trim() }.filter { it.isNotBlank() }
+            if (ciphers.isNotEmpty()) endpoint.put("data_ciphers", JSONArray(ciphers))
+        }
+        values("redirect-gateway").firstOrNull()?.let { value ->
+            endpoint.put("redirect_gateway", true)
+            val flags = value.split(Regex("\\s+")).filter { it.isNotBlank() }
+            if (flags.isNotEmpty()) endpoint.put("redirect_gateway_flags", JSONArray(flags))
+        }
+        if (values("route-nopull").isNotEmpty()) endpoint.put("route_no_pull", true)
+        values("mssfix").firstOrNull()?.split(Regex("\\s+"))?.firstOrNull()?.toIntOrNull()
+            ?.let { endpoint.put("mss_fix", it) }
+        return root(endpoint)
+    }
+
+    private fun root(endpoint: JSONObject): String {
+        val tun = JSONObject()
+            .put("type", "tun")
+            .put("tag", "tun-in")
+            .put("address", JSONArray().put("172.19.0.1/30").put("fdfe:dcba:9876::1/126"))
+            .put("mtu", 1400)
+            .put("auto_route", true)
+            .put("strict_route", true)
+            .put("stack", "mixed")
+        val dns = JSONObject()
+            .put("type", "https")
+            .put("tag", "dns-remote")
+            .put("server", "1.1.1.1")
+            .put("server_port", 443)
+            .put("path", "/dns-query")
+            .put("detour", "proxy")
+        return JSONObject()
+            .put("log", JSONObject().put("level", "warn"))
+            .put("dns", JSONObject().put("servers", JSONArray().put(dns)).put("final", "dns-remote"))
+            .put("inbounds", JSONArray().put(tun))
+            .put("endpoints", JSONArray().put(endpoint))
+            .put("outbounds", JSONArray()
+                .put(JSONObject().put("type", "direct").put("tag", "direct"))
+                .put(JSONObject().put("type", "block").put("tag", "block")))
+            .put("route", JSONObject().put("auto_detect_interface", true).put("final", "proxy"))
+            .toString()
+    }
+}
