@@ -46,6 +46,14 @@ private fun canAttemptVpn(config: CollectedConfig): Boolean =
     SingBoxConfigBuilder.supports(config) &&
         (config.tcpReachable == true || config.protocol.uppercase() in udpCapableProtocols)
 
+private const val VPN_RESULT_MAX_AGE_MS = 24L * 60L * 60L * 1000L
+
+private fun hasFreshVpnResult(config: CollectedConfig): Boolean {
+    val testedAt = config.vpnTestedAt ?: return false
+    val age = System.currentTimeMillis() - testedAt
+    return age in 0..VPN_RESULT_MAX_AGE_MS
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -163,9 +171,9 @@ fun CcVpnApp() {
     }
     fun startVpn() {
         val candidates = configs.filter { canAttemptVpn(it) }
-        val ordered = (candidates.filter { it.vpnWorking == true && it.vpnDownloadMbps != null }
+        val ordered = (candidates.filter { it.vpnWorking == true && it.vpnDownloadMbps != null && hasFreshVpnResult(it) }
             .sortedByDescending { it.vpnDownloadMbps ?: -1.0 } +
-            candidates.filter { it.vpnWorking != true }.sortedBy { it.tcpLatencyMs ?: Long.MAX_VALUE })
+            candidates.filter { it.vpnWorking != true || !hasFreshVpnResult(it) }.sortedBy { it.tcpLatencyMs ?: Long.MAX_VALUE })
             .distinctBy { it.stableKey }
         var prepared: Pair<CollectedConfig, String>? = null
         for (item in ordered) {
@@ -359,7 +367,7 @@ fun CcVpnApp() {
 
 @Composable
 private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, auditing: Boolean, auditMessage: String, connectionMessage: String, benchmarkMessage: String, benchmarking: Boolean, onBenchmark: () -> Unit, onImportProfile: () -> Unit, onConnect: () -> Unit, onDisconnect: () -> Unit, onCollect: () -> Unit, onAudit: () -> Unit) {
-    val bestServer = configs.filter { it.vpnWorking == true && it.vpnDownloadMbps != null }
+    val bestServer = configs.filter { it.vpnWorking == true && it.vpnDownloadMbps != null && hasFreshVpnResult(it) }
         .maxByOrNull { it.vpnDownloadMbps ?: -1.0 }
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp),
