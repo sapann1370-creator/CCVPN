@@ -24,6 +24,10 @@ object SingBoxEndpointProfiles {
                 .put("allowed_ips", JSONArray(allowedIps))
             peer["presharedkey"]?.takeIf { it.isNotBlank() }?.let { item.put("pre_shared_key", it) }
             peer["persistentkeepalive"]?.toIntOrNull()?.let { item.put("persistent_keepalive_interval", it) }
+            peer["reserved"]?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.isNotEmpty() }?.let { reserved ->
+                require(reserved.all { it in 0..255 }) { "مقادیر Reserved در WireGuard نامعتبر است" }
+                item.put("reserved", JSONArray(reserved))
+            }
             peers.put(item)
         }
         require(peers.length() > 0) { "هیچ همتای WireGuard موجود نیست" }
