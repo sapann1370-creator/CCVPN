@@ -30,6 +30,10 @@ object ConfigStorage {
                     put("tcpLatencyMs", config.tcpLatencyMs ?: JSONObject.NULL)
                     put("tcpReachable", config.tcpReachable ?: JSONObject.NULL)
                     put("lastTestAt", config.lastTestAt ?: JSONObject.NULL)
+                    put("vpnLatencyMs", config.vpnLatencyMs ?: JSONObject.NULL)
+                    put("vpnDownloadMbps", config.vpnDownloadMbps ?: JSONObject.NULL)
+                    put("vpnWorking", config.vpnWorking ?: JSONObject.NULL)
+                    put("vpnTestedAt", config.vpnTestedAt ?: JSONObject.NULL)
                 }
             )
         }
@@ -68,7 +72,11 @@ object ConfigStorage {
                             countryName = item.optString("countryName").takeIf { it.isNotBlank() && it != "null" },
                             tcpLatencyMs = if (item.isNull("tcpLatencyMs")) null else item.optLong("tcpLatencyMs"),
                             tcpReachable = if (item.isNull("tcpReachable")) null else item.optBoolean("tcpReachable"),
-                            lastTestAt = if (item.isNull("lastTestAt")) null else item.optLong("lastTestAt")
+                            lastTestAt = if (item.isNull("lastTestAt")) null else item.optLong("lastTestAt"),
+                            vpnLatencyMs = if (item.isNull("vpnLatencyMs")) null else item.optLong("vpnLatencyMs"),
+                            vpnDownloadMbps = if (item.isNull("vpnDownloadMbps")) null else item.optDouble("vpnDownloadMbps"),
+                            vpnWorking = if (item.isNull("vpnWorking")) null else item.optBoolean("vpnWorking"),
+                            vpnTestedAt = if (item.isNull("vpnTestedAt")) null else item.optLong("vpnTestedAt")
                         )
                     )
                 }
