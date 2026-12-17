@@ -1,16 +1,29 @@
 package com.ccvpn.app
 
 import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Stores collected public configurations on this device only.
- * Saved configurations are not proof that a server is reachable or safe.
+ * Device-local configuration storage.
+ * Share-link passwords and WireGuard private keys are encrypted with an Android Keystore AES-GCM key.
  */
 object ConfigStorage {
     private const val PREFS = "ccvpn_local_configs"
-    private const val KEY_ITEMS = "items"
+    private const val KEY_ITEMS_LEGACY = "items"
+    private const val KEY_ITEMS_ENCRYPTED = "items_encrypted"
+    private const val KEY_ALIAS = "ccvpn_local_config_aes"
+    private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+    private const val GCM_IV_LENGTH = 12
 
     fun save(context: Context, configs: List<CollectedConfig>) {
         val array = JSONArray()
@@ -37,19 +50,26 @@ object ConfigStorage {
                 }
             )
         }
+        val encrypted = encrypt(array.toString())
         context.applicationContext
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_ITEMS, array.toString())
+            .putString(KEY_ITEMS_ENCRYPTED, encrypted)
+            .remove(KEY_ITEMS_LEGACY)
             .apply()
     }
 
     fun load(context: Context): List<CollectedConfig> {
-        val raw = context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_ITEMS, null) ?: return emptyList()
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val encrypted = prefs.getString(KEY_ITEMS_ENCRYPTED, null)
+        val raw = if (!encrypted.isNullOrBlank()) {
+            decrypt(encrypted)
+        } else {
+            val legacy = prefs.getString(KEY_ITEMS_LEGACY, null) ?: return emptyList()
+            legacy
+        }
 
-        return try {
+        val parsed = try {
             val array = JSONArray(raw)
             buildList {
                 for (index in 0 until array.length()) {
@@ -82,15 +102,62 @@ object ConfigStorage {
                 }
             }
         } catch (_: Exception) {
-            emptyList()
+            return emptyList()
         }
+
+        // Migrate older unencrypted records once, then remove the plaintext preference.
+        if (encrypted.isNullOrBlank() && parsed.isNotEmpty()) {
+            save(context, parsed)
+        }
+        return parsed
     }
 
     fun clear(context: Context) {
         context.applicationContext
             .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
-            .remove(KEY_ITEMS)
+            .remove(KEY_ITEMS_LEGACY)
+            .remove(KEY_ITEMS_ENCRYPTED)
             .apply()
+    }
+
+    private fun encrypt(plainText: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val encrypted = cipher.doFinal(plainText.toByteArray(Charsets.UTF_8))
+        val combined = ByteArrayOutputStream().apply {
+            write(cipher.iv)
+            write(encrypted)
+        }.toByteArray()
+        return Base64.encodeToString(combined, Base64.NO_WRAP)
+    }
+
+    private fun decrypt(encoded: String): String {
+        val combined = Base64.decode(encoded, Base64.NO_WRAP)
+        require(combined.size > GCM_IV_LENGTH) { "داده رمزنگاری‌شده ناقص است" }
+        val iv = combined.copyOfRange(0, GCM_IV_LENGTH)
+        val encrypted = combined.copyOfRange(GCM_IV_LENGTH, combined.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, iv))
+        return cipher.doFinal(encrypted).toString(Charsets.UTF_8)
+    }
+
+    private fun getOrCreateKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+        )
+        return generator.generateKey()
     }
 }
