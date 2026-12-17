@@ -11,12 +11,14 @@ import java.net.URLDecoder
  * configuration. Unsupported or malformed links are rejected, never guessed.
  */
 object SingBoxConfigBuilder {
-    private val supported = setOf("VLESS", "VMESS", "TROJAN", "SS", "HYSTERIA2", "TUIC", "SOCKS5", "SOCKS")
+    private val supported = setOf("VLESS", "VMESS", "TROJAN", "SS", "HYSTERIA2", "TUIC", "SOCKS5", "SOCKS", "WIREGUARD", "OPENVPN")
 
     fun supports(config: CollectedConfig): Boolean = config.protocol.uppercase() in supported
 
     fun build(config: CollectedConfig): String {
         require(supports(config)) { "این پروتکل فعلاً پشتیبانی نمی‌شود" }
+        if (config.protocol.equals("WIREGUARD", true)) return SingBoxEndpointProfiles.buildWireGuard(config.uri)
+        if (config.protocol.equals("OPENVPN", true)) return SingBoxEndpointProfiles.buildOpenVpn(config.uri)
         val outbound = when (config.protocol.uppercase()) {
             "VLESS" -> vless(config.uri)
             "VMESS" -> vmess(config.uri)
