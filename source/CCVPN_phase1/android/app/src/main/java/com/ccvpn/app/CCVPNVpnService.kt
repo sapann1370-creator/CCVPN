@@ -180,9 +180,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         checkNotNull(commandServer) { "CommandServer آماده نیست" }
 
     private suspend fun runBenchmark(rawConfigs: String) {
-        var bestConfig: String? = null
-        var bestId: String? = null
-        var bestSpeed = -1.0
+        val successful = mutableListOf<Triple<String, String, Double>>()
         var tested = 0
         var completed = false
         try {
@@ -216,14 +214,26 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                     sendBenchmarkUpdate("سرور $remark در آزمون تونل ناموفق بود")
                 }
             }
-            val selected = bestConfig ?: error("هیچ‌کدام از سرورها آزمون تونل را با موفقیت نگذرانند")
-            activeConfig = selected
-            serverOrFail().startOrReloadService(selected, OverrideOptions(false, emptyList(), emptyList()))
-            val finalResult = TunnelHealthCheck.run(1024L * 1024L)
-            if (bestId != null) updateStoredBenchmark(bestId!!, finalResult, true)
-            publishConnectionStatus("بهترین سرور انتخاب شد · ${finalResult.downloadMbps.toInt()} Mbps")
+            var selected: Triple<String, String, Double>? = null
+            var finalResult: TunnelHealthResult? = null
+            for (candidate in successful.sortedByDescending { it.third }) {
+                try {
+                    activeConfig = candidate.first
+                    serverOrFail().startOrReloadService(candidate.first, OverrideOptions(false, emptyList(), emptyList()))
+                    finalResult = TunnelHealthCheck.run(1024L * 1024L)
+                    selected = candidate
+                    break
+                } catch (error: Throwable) {
+                    Log.w(TAG, "Final VPN recheck failed for " + candidate.second.take(24) + " (" + error.javaClass.simpleName + ")")
+                }
+            }
+            val chosen = selected ?: error("هیچ‌کدام از سرورها آزمون نهایی تونل را نگذرانند")
+            val confirmed = finalResult ?: error("آزمون نهایی نتیجه‌ای نداشت")
+            updateStoredBenchmark(chosen.second, confirmed, true)
+            publishConnectionStatus("بهترین سرور انتخاب شد · " + confirmed.downloadMbps.toInt() + " Mbps")
             completed = true
-            sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون تمام شد؛ $tested سرور بررسی شد. بهترین سرعت: ${"%.2f".format(java.util.Locale.US, finalResult.downloadMbps)} Mbps"))
+            val speedLabel = "%.2f".format(java.util.Locale.US, confirmed.downloadMbps)
+            sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون تمام شد؛ " + tested + " سرور بررسی شد. بهترین سرعت تأییدشده: " + speedLabel + " Mbps"))
         } catch (cancelled: CancellationException) {
             sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون توسط کاربر متوقف شد."))
             throw cancelled
