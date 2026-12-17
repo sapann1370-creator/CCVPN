@@ -523,6 +523,11 @@ private fun TopScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
     val ranked = configs.filter { it.vpnWorking == true && it.vpnDownloadMbps != null }
         .sortedByDescending { it.vpnDownloadMbps ?: -1.0 }
         .take(100)
+    val countryGroups = ranked.groupBy {
+        it.countryName?.takeIf { name -> name.isNotBlank() }
+            ?: it.countryCode?.takeIf { code -> code.isNotBlank() }
+            ?: "کشور نامشخص"
+    }.toSortedMap()
 
     LazyColumn(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
         item {
@@ -532,7 +537,7 @@ private fun TopScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
             Spacer(Modifier.height(12.dp))
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Text(
-                    "این فهرست فقط سرورهایی را نشان می‌دهد که تونل واقعی آن‌ها برقرار شده و آزمون دانلود از داخل VPN را گذرانده‌اند؛ رتبه‌بندی بر اساس سرعت اندازه‌گیری‌شده است.",
+                    "فقط سرورهایی نمایش داده می‌شوند که اتصال تونل واقعی و دانلود آزمایشی از داخل VPN را با موفقیت گذرانده‌اند. ترتیب کشورها الفبایی و ترتیب سرورها در هر کشور بر اساس سرعت واقعی است.",
                     color = Muted, modifier = Modifier.padding(18.dp)
                 )
             }
@@ -548,17 +553,30 @@ private fun TopScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
                 }
             }
         } else {
-            items(ranked.size) { index ->
-                val config = ranked[index]
-                Card(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    colors = CardDefaults.cardColors(containerColor = Panel)
-                ) {
-                    Column(Modifier.fillMaxWidth().padding(13.dp)) {
-                        Text("${index + 1}. ${config.remark.take(42)}", color = Color.White, fontWeight = FontWeight.SemiBold)
-                        Text("${config.protocol} · ${config.countryName ?: config.countryCode ?: "کشور نامشخص"}", color = Muted, fontSize = 11.sp)
-                        Text("${config.host}:${config.port} · ${"%.2f".format(java.util.Locale.US, config.vpnDownloadMbps ?: 0.0)} Mbps", color = Green, fontSize = 12.sp)
-                        Text("پاسخ آزمون: ${config.vpnLatencyMs ?: "--"} ms", color = Muted, fontSize = 10.sp)
+            countryGroups.forEach { (country, countryServers) ->
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(country, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                        Spacer(Modifier.weight(1f))
+                        Text("${countryServers.size} سرور", color = Muted, fontSize = 11.sp)
+                    }
+                }
+                items(countryServers.size) { index ->
+                    val config = countryServers[index]
+                    val globalRank = ranked.indexOf(config) + 1
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        colors = CardDefaults.cardColors(containerColor = Panel)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(13.dp)) {
+                            Text("$globalRank. ${config.remark.take(42)}", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text("${config.protocol} · ${config.countryName ?: config.countryCode ?: "کشور نامشخص"}", color = Muted, fontSize = 11.sp)
+                            Text("${config.host}:${config.port} · ${"%.2f".format(java.util.Locale.US, config.vpnDownloadMbps ?: 0.0)} Mbps", color = Green, fontSize = 12.sp)
+                            Text("پاسخ آزمون: ${config.vpnLatencyMs ?: "--"} ms", color = Muted, fontSize = 10.sp)
+                        }
                     }
                 }
             }
