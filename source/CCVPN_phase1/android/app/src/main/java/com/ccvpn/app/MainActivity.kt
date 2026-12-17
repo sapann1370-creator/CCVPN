@@ -133,7 +133,8 @@ fun CcVpnApp() {
         ) { padding ->
             when (selectedTab) {
                 0 -> HomeScreen(
-                    padding, configs, collecting, collectMessage, auditing, auditMessage, connectionMessage,\n                    onConnect = { startVpn() }, onDisconnect = { stopVpn() },
+                    padding, configs, collecting, collectMessage, auditing, auditMessage, connectionMessage,
+                    onConnect = { startVpn() }, onDisconnect = { stopVpn() },
                     onCollect = {
                         scope.launch {
                             collecting = true
