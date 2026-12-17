@@ -115,7 +115,9 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 serverOrFail().startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
                 val tunnelTest = TunnelHealthCheck.run()
                 publishConnectionStatus("تونل تأیید شد · ${tunnelTest.downloadMbps.toInt()} Mbps · ${tunnelTest.exitIp}")
-            } catch (error: Throwable) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
                 Log.e(TAG, "VPN start failed", error)
                 publishConnectionStatus("اتصال ناموفق: ${error.message ?: "خطای ناشناخته"}")
                 stopTunnel()
@@ -205,7 +207,9 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                         bestId = id
                     }
                     sendBenchmarkUpdate("آزمون $tested از ${entries.length()} · $remark · ${"%.2f".format(java.util.Locale.US, result.downloadMbps)} Mbps")
-                } catch (error: Throwable) {
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
                     Log.w(TAG, "VPN benchmark failed for $remark", error)
                     updateStoredBenchmark(id, null, false)
                     sendBenchmarkUpdate("سرور $remark در آزمون تونل ناموفق بود")
