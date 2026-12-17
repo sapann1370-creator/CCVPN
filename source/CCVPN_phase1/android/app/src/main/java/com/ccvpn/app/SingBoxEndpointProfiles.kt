@@ -120,6 +120,7 @@ object SingBoxEndpointProfiles {
         }
         values("remote-cert-tls").firstOrNull()?.let { tls.put("remote_certificate_tls", it) }
         values("tls-version-min").firstOrNull()?.let { tls.put("version_min", it) }
+        values("tls-cipher").firstOrNull()?.let { tls.put("cipher", it) }
         if (tls.length() > 0) endpoint.put("tls", tls)
 
         values("cipher").firstOrNull()?.let { endpoint.put("cipher", it) }
@@ -128,6 +129,10 @@ object SingBoxEndpointProfiles {
             val ciphers = value.split(':', ',').map { it.trim() }.filter { it.isNotBlank() }
             if (ciphers.isNotEmpty()) endpoint.put("data_ciphers", JSONArray(ciphers))
         }
+        values("data-ciphers-fallback").firstOrNull()?.let { endpoint.put("data_ciphers_fallback", it) }
+        values("compress").firstOrNull()?.let { endpoint.put("compression", it) }
+        values("comp-lzo").firstOrNull()?.let { endpoint.put("compression_lzo", it) }
+        values("allow-compression").firstOrNull()?.let { endpoint.put("allow_compression", it) }
         values("redirect-gateway").firstOrNull()?.let { value ->
             endpoint.put("redirect_gateway", true)
             val flags = value.split(Regex("\\s+")).filter { it.isNotBlank() }
