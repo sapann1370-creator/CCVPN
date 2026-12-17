@@ -6,7 +6,6 @@
     <application
         android:allowBackup="false"
         android:name=".CCVPNApplication"
-        android:allowBackup="false"
         android:label="CCVPN"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <service
