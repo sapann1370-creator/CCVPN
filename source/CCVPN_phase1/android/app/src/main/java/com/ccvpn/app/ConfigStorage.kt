@@ -77,7 +77,7 @@ object ConfigStorage {
             buildList {
                 for (index in 0 until array.length()) {
                     val item = array.optJSONObject(index) ?: continue
-                    val host = item.optString("host").takeIf { it.isNotBlank() } ?: continue
+                    val host = item.optString("host").removePrefix("[").removeSuffix("]").takeIf { it.isNotBlank() } ?: continue
                     val port = item.optInt("port", -1).takeIf { it in 1..65535 } ?: continue
                     val country = item.optString("countryCode")
                         .takeIf { it.isNotBlank() && it != "null" }
