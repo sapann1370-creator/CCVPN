@@ -82,13 +82,13 @@ fun CcVpnApp() {
                         collecting = true
                         collectMessage = "در حال دریافت از منابع عمومی..."
                         try {
-                            val freshConfigs = ConfigCollector.collect()
-                            if (freshConfigs.isNotEmpty()) {
-                                configs = freshConfigs
-                                ConfigStorage.save(context, freshConfigs)
-                                collectMessage = "${freshConfigs.size} کانفیگ جدید دریافت و روی گوشی ذخیره شد؛ هنوز تست نشده‌اند."
+                            val report = ConfigCollector.collect()
+                            if (report.configs.isNotEmpty()) {
+                                configs = report.configs
+                                ConfigStorage.save(context, report.configs)
+                                collectMessage = "${report.configs.size} کانفیگ ذخیره شد | منابع موفق: ${report.successfulSources} | ناموفق: ${report.failedSources} | بدون کانفیگ: ${report.emptySources}؛ هنوز تست نشده‌اند."
                             } else {
-                                collectMessage = "از منابع فعلی کانفیگ تازه‌ای دریافت نشد؛ فهرست قبلی حفظ شد."
+                                collectMessage = "کانفیگ تازه‌ای پیدا نشد | منابع موفق: ${report.successfulSources} | ناموفق: ${report.failedSources}؛ فهرست قبلی حفظ شد."
                             }
                         } catch (_: Exception) {
                             collectMessage = "دریافت ناموفق بود؛ اتصال اینترنت را بررسی کنید."
