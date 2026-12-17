@@ -51,7 +51,7 @@ object SingBoxEndpointProfiles {
         return root(endpoint)
     }
 
-    fun buildOpenVpn(raw: String): String {
+    fun buildOpenVpn(raw: String, username: String? = null, password: String? = null): String {
         val lines = raw.lines()
         fun values(name: String): List<String> = lines.mapNotNull { line ->
             val trimmed = line.trim()
@@ -67,9 +67,7 @@ object SingBoxEndpointProfiles {
             return lines.subList(start + 1, end).joinToString("\n").trim().takeIf { it.isNotBlank() }
         }
 
-        require(values("auth-user-pass").isEmpty()) {
-            "پروفایل OpenVPN به نام‌کاربری/رمز خارجی نیاز دارد؛ این نوع ورود هنوز پشتیبانی نمی‌شود"
-        }
+
         require(values("dev").none { it.equals("tap", true) }) { "فقط رابط TUN در OpenVPN پشتیبانی می‌شود" }
         val remoteValues = values("remote")
         require(remoteValues.isNotEmpty()) { "نشانی remote در پروفایل OpenVPN موجود نیست" }
@@ -97,6 +95,12 @@ object SingBoxEndpointProfiles {
             .put("mode", "tls")
             .put("network", if (globalProtocol.startsWith("tcp")) "tcp" else "udp")
             .put("servers", servers)
+        if (values("auth-user-pass").isNotEmpty()) {
+            require(!username.isNullOrBlank() && !password.isNullOrBlank()) {
+                "برای این پروفایل OpenVPN نام‌کاربری و رمز عبور لازم است"
+            }
+            endpoint.put("username", username).put("password", password)
+        }
 
         val tls = JSONObject()
         block("ca")?.let { tls.put("certificate", JSONArray().put(it)) }
