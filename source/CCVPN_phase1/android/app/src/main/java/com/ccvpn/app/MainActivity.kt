@@ -210,7 +210,7 @@ fun CcVpnApp() {
         val candidates = (tcpCandidates.take(70) + udpCandidates.take(100) + tcpCandidates.drop(70))
             .distinctBy { it.stableKey }.take(100)
         if (candidates.isEmpty()) {
-            benchmarkMessage = "ابتدا کانفیگ‌های عمومی یا فایل‌های پروفایل را وارد کنید."
+            benchmarkMessage = "کانفیگ‌ها را دریافت یا وارد کنید و برای سرورهای TCP بررسی اولیه را اجرا کنید؛ پروتکل‌های UDP هم جداگانه آزموده می‌شوند."
             return
         }
         try {
