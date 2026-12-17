@@ -3,6 +3,11 @@ package com.ccvpn.app
 import android.text.Html
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -22,6 +27,8 @@ data class CollectedConfig(
     val source: String = ""
 )
 
+data class CollectionReport(val configs: List<CollectedConfig>, val successfulSources: Int, val failedSources: Int, val emptySources: Int)
+
 object ConfigCollector {
     // Public feeds only. All returned configurations are untrusted and unverified.
     private val sources = listOf(
@@ -37,37 +44,66 @@ object ConfigCollector {
     )
 
     private val configPattern = Regex(
-        "(?i)(?:vless|vmess|trojan|ss|ssr|hysteria2|hysteria|tuic|socks5?|https?)://[^\\s\\x22\\x27<>]+"
+        "(?i)(?:vless|vmess|trojan|ss|ssr|hysteria2|hysteria|tuic|socks5?)://[^\\s\\x22\\x27<>]+"
     )
 
-    suspend fun collect(): List<CollectedConfig> = withContext(Dispatchers.IO) {
-        val found = LinkedHashMap<String, CollectedConfig>()
-        sources.forEach { source ->
-            try {
-                val body = download(source)
-                val decoded = decodeIfBase64(body)
-                val readable = if (source.contains("t.me/s/")) {
-                    Html.fromHtml(decoded, Html.FROM_HTML_MODE_LEGACY).toString()
-                } else decoded
-                val candidates = LinkedHashSet<String>()
-                readable.lineSequence().map { it.trim() }
-                    .filter { it.isNotBlank() }
-                    .forEach { candidates.add(it) }
-                configPattern.findAll(decoded).forEach { candidates.add(it.value) }
-                configPattern.findAll(readable).forEach { candidates.add(it.value) }
+    private data class SourceResult(
+        val configs: List<CollectedConfig>,
+        val failed: Boolean
+    )
 
-                candidates.forEach candidateLoop@{ candidate ->
-                    val normalized = candidate.trim().trimEnd(',', ';', ')', ']', '}')
-                        .replace("&amp;", "&")
-                    val item = parseConfig(normalized, source) ?: return@candidateLoop
-                    val key = item.protocol + "|" + item.host.lowercase(Locale.ROOT) + "|" + item.port + "|" + item.id
-                    if (!found.containsKey(key)) found[key] = item
+    suspend fun collect(): CollectionReport = withContext(Dispatchers.IO) {
+        // At most three simultaneous requests to reduce load on the phone and public hosts.
+        val semaphore = Semaphore(3)
+        val results = coroutineScope {
+            sources.map { source ->
+                async {
+                    semaphore.withPermit {
+                        try {
+                            val body = download(source)
+                            val decoded = decodeIfBase64(body)
+                            val readable = if (source.contains("t.me/s/")) {
+                                Html.fromHtml(decoded, Html.FROM_HTML_MODE_LEGACY).toString()
+                            } else decoded
+
+                            val candidates = LinkedHashSet<String>()
+                            readable.lineSequence().map { it.trim() }
+                                .filter { it.isNotBlank() }
+                                .forEach { candidates.add(it) }
+                            configPattern.findAll(decoded).forEach { candidates.add(it.value) }
+                            configPattern.findAll(readable).forEach { candidates.add(it.value) }
+
+                            val parsed = LinkedHashMap<String, CollectedConfig>()
+                            candidates.forEach { candidate ->
+                                val normalized = candidate.trim().trimEnd(',', ';', ')', ']', '}')
+                                    .replace("&amp;", "&")
+                                val item = parseConfig(normalized, source) ?: return@forEach
+                                val key = item.protocol + "|" + item.host.lowercase(Locale.ROOT) + "|" + item.port + "|" + item.id
+                                if (!parsed.containsKey(key)) parsed[key] = item
+                            }
+                            SourceResult(parsed.values.toList(), false)
+                        } catch (_: Exception) {
+                            // One unavailable feed must not cancel the other sources.
+                            SourceResult(emptyList(), true)
+                        }
+                    }
                 }
-            } catch (_: Exception) {
-                // A failed or unavailable public source must not stop other sources.
+            }.awaitAll()
+        }
+
+        val unique = LinkedHashMap<String, CollectedConfig>()
+        results.forEach { result ->
+            result.configs.forEach { item ->
+                val key = item.protocol + "|" + item.host.lowercase(Locale.ROOT) + "|" + item.port + "|" + item.id
+                if (!unique.containsKey(key)) unique[key] = item
             }
         }
-        found.values.toList()
+        CollectionReport(
+            configs = unique.values.toList(),
+            successfulSources = results.count { !it.failed },
+            failedSources = results.count { it.failed },
+            emptySources = results.count { !it.failed && it.configs.isEmpty() }
+        )
     }
 
     private fun download(source: String): String {
