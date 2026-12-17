@@ -51,7 +51,7 @@ object ServerDiagnostics {
             null
         }
 
-        val geo = if (resolved != null && config.countryCode.isNullOrBlank()) {
+        val geo = if (resolved != null && config.countryName.isNullOrBlank()) {
             lookupCountry(context, resolved, geoLookups)
         } else null
 
@@ -72,7 +72,7 @@ object ServerDiagnostics {
 
         return config.copy(
             ipAddress = resolved ?: config.ipAddress,
-            countryCode = config.countryCode ?: geo?.first,
+            countryCode = geo?.first ?: config.countryCode,
             countryName = config.countryName ?: geo?.second,
             tcpLatencyMs = latency,
             tcpReachable = reachable,
@@ -90,8 +90,14 @@ object ServerDiagnostics {
         if (!cached.isNullOrBlank()) {
             return try {
                 val json = JSONObject(cached)
-                json.optString("code").takeIf { it.length == 2 }?.let {
-                    it to json.optString("name").ifBlank { it }
+                val savedAt = json.optLong("savedAt", 0L)
+                if (System.currentTimeMillis() - savedAt > 30L * 24 * 60 * 60 * 1000) {
+                    prefs.edit().remove(ip).apply()
+                    null
+                } else {
+                    json.optString("code").takeIf { it.length == 2 }?.let { code ->
+                        code to json.optString("name").ifBlank { code }
+                    }
                 }
             } catch (_: Exception) {
                 null
@@ -116,7 +122,7 @@ object ServerDiagnostics {
                 val code = json.optString("country_code").uppercase()
                 val name = json.optString("country")
                 if (!code.matches(Regex("[A-Z]{2}")) || name.isBlank()) return null
-                prefs.edit().putString(ip, JSONObject().put("code", code).put("name", name).toString()).apply()
+                prefs.edit().putString(ip, JSONObject().put("code", code).put("name", name).put("savedAt", System.currentTimeMillis()).toString()).apply()
                 code to name
             } finally {
                 connection.disconnect()
