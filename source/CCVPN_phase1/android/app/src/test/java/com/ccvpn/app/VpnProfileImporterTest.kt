@@ -126,6 +126,18 @@ class VpnProfileImporterTest {
     }
 
     @Test
+    fun openVpnDefaultNetmaskBecomesHostRoute() {
+        val profile = openVpnProfile.replace(
+            "route 10.10.0.0 255.255.0.0",
+            "route 10.10.0.7 default"
+        )
+        val endpoint = JSONObject(SingBoxEndpointProfiles.buildOpenVpn(profile))
+            .getJSONArray("endpoints")
+            .getJSONObject(0)
+        assertEquals("10.10.0.7/32", endpoint.getJSONArray("routes").getString(0))
+    }
+
+    @Test
     fun openVpnNonContiguousNetmaskIsRejected() {
         val profile = openVpnProfile.replace(
             "route 10.10.0.0 255.255.0.0",
