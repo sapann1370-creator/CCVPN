@@ -52,6 +52,9 @@ object VpnProfileImporter {
         require(!Regex("(?im)^\\s*auth-user-pass(?:\\s+.*)?$").containsMatchIn(content)) {
             "این پروفایل OpenVPN به نام‌کاربری/رمز خارجی نیاز دارد؛ ورود اطلاعات حساب هنوز در برنامه فعال نیست"
         }
+        require(!Regex("(?im)^\\s*secret\\s+").containsMatchIn(content) && !Regex("(?is)<secret>.*?</secret>").containsMatchIn(content)) {
+            "پروفایل OpenVPN در حالت Static Key است و هنوز پشتیبانی نمی‌شود"
+        }
         require(!Regex("(?im)^\\s*pkcs12\\s+").containsMatchIn(content)) {
             "فایل PKCS#12 خارجی هنوز در واردکننده OpenVPN پشتیبانی نمی‌شود"
         }
