@@ -168,7 +168,10 @@ object SingBoxEndpointProfiles {
             .put("outbounds", JSONArray()
                 .put(JSONObject().put("type", "direct").put("tag", "direct"))
                 .put(JSONObject().put("type", "block").put("tag", "block")))
-            .put("route", JSONObject().put("auto_detect_interface", true).put("final", "proxy"))
+            .put("route", JSONObject()
+                .put("auto_detect_interface", true)
+                .put("rules", JSONArray().put(JSONObject().put("action", "route").put("outbound", "proxy")))
+                .put("final", "direct"))
             .toString()
     }
 }
