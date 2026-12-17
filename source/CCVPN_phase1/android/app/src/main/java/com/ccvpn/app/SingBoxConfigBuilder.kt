@@ -168,7 +168,8 @@ object SingBoxConfigBuilder {
 
     private fun base(type: String, host: String?, port: Int): JSONObject {
         require(!host.isNullOrBlank() && port in 1..65535) { "آدرس یا پورت سرور نامعتبر است" }
-        return JSONObject().put("type", type).put("server", host).put("server_port", port)
+        val normalizedHost = host!!.removePrefix("[").removeSuffix("]")
+        return JSONObject().put("type", type).put("server", normalizedHost).put("server_port", port)
     }
 
     private fun addTls(out: JSONObject, q: Map<String, String>, enabled: Boolean) {
