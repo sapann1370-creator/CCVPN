@@ -148,36 +148,43 @@ fun CcVpnApp() {
     }
     val profileImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            try {
-                val raw = context.contentResolver.openInputStream(uri)?.use { input ->
-                    val output = java.io.ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
-                    var total = 0
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        require(total <= 512 * 1024) { "حجم پروفایل بیش از ۵۱۲ کیلوبایت است" }
-                        output.write(buffer, 0, count)
+            collectMessage = "در حال خواندن پروفایل..."
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val raw = context.contentResolver.openInputStream(uri)?.use { input ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            require(total <= 512 * 1024) { "حجم پروفایل بیش از ۵۱۲ کیلوبایت است" }
+                            output.write(buffer, 0, count)
+                        }
+                        output.toString("UTF-8")
+                    } ?: error("خواندن فایل ممکن نشد")
+                    val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+                        ?: uri.lastPathSegment.orEmpty()
+                    val imported = VpnProfileImporter.parse(raw, name)
+                    val needsCredentials = imported.protocol == "OPENVPN" &&
+                        Regex("(?im)^\\s*auth-user-pass(?:\\s+.*)?$").containsMatchIn(raw)
+                    withContext(Dispatchers.Main) {
+                        if (needsCredentials) {
+                            pendingOpenVpn = imported
+                            openVpnUsername = ""
+                            openVpnPassword = ""
+                            collectMessage = "این پروفایل OpenVPN به اطلاعات ورود نیاز دارد."
+                        } else {
+                            saveImportedProfile(imported)
+                        }
                     }
-                    output.toString("UTF-8")
-                } ?: error("خواندن فایل ممکن نشد")
-                val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                    ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-                    ?: uri.lastPathSegment.orEmpty()
-                val imported = VpnProfileImporter.parse(raw, name)
-                val needsCredentials = imported.protocol == "OPENVPN" &&
-                    Regex("(?im)^\\s*auth-user-pass(?:\\s+.*)?$").containsMatchIn(raw)
-                if (needsCredentials) {
-                    pendingOpenVpn = imported
-                    openVpnUsername = ""
-                    openVpnPassword = ""
-                    collectMessage = "این پروفایل OpenVPN به اطلاعات ورود نیاز دارد."
-                } else {
-                    saveImportedProfile(imported)
+                } catch (error: Exception) {
+                    withContext(Dispatchers.Main) {
+                        collectMessage = "وارد کردن پروفایل ناموفق بود: " + (error.message ?: "فایل نامعتبر")
+                    }
                 }
-            } catch (error: Exception) {
-                collectMessage = "وارد کردن پروفایل ناموفق بود: ${error.message ?: "فایل نامعتبر"}"
             }
         }
     }
