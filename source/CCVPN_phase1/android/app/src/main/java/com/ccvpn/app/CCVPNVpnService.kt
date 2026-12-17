@@ -341,7 +341,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun triggerNativeCrash() = Unit
 
     override fun writeDebugMessage(message: String) {
-        Log.d("sing-box", message)
+        Log.d("sing-box", "native diagnostic event")
     }
 
     override fun connectSSHAgent(): Int = -1
