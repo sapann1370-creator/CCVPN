@@ -188,6 +188,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 require(config.length <= 1024 * 1024) { "حجم تنظیمات یک سرور بیش از حد مجاز است" }
                 activeConfig = config
                 updateNotification("آزمون VPN ${index + 1}/${entries.length()} · $remark")
+                tested++
                 try {
                     serverOrFail().startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
                     val result = TunnelHealthCheck.run(1024L * 1024L)
@@ -197,7 +198,6 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                         bestConfig = config
                         bestId = id
                     }
-                    tested++
                     sendBenchmarkUpdate("آزمون $tested از ${entries.length()} · $remark · ${"%.2f".format(java.util.Locale.US, result.downloadMbps)} Mbps")
                 } catch (error: Throwable) {
                     Log.w(TAG, "VPN benchmark failed for $remark", error)
