@@ -55,8 +55,11 @@ object ConfigCollector {
         "https://raw.githubusercontent.com/V2RayRoot/V2RayConfig/main/Config/trojan.txt",
         "https://raw.githubusercontent.com/V2RayRoot/V2RayConfig/main/Config/shadowsocks.txt",
         "https://raw.githubusercontent.com/freeVpnMan/abc-configs-free-vpn-proxy/main/README.md",
+        "https://raw.githubusercontent.com/Alirewa/V2ray-Configs/main/config.txt",
+        "https://raw.githubusercontent.com/0xRadikal/Free-v2ray-Configs/main/verified/configs_base64.txt",
         "https://t.me/s/abc_vpn_configs",
-        "https://t.me/s/oneclickvpnkeys"
+        "https://t.me/s/oneclickvpnkeys",
+        "https://t.me/s/OnlineVpnConfigs"
     )
 
     private val configPattern = Regex(
