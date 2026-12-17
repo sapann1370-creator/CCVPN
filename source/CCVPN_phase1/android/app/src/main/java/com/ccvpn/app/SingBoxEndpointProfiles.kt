@@ -158,7 +158,7 @@ object SingBoxEndpointProfiles {
                 if (octets.size == 4 && octets.all { it in 0..255 }) {
                     val bits = octets.joinToString("") { it.toString(2).padStart(8, '0') }
                     require(!bits.contains("01")) { "Netmask در route OpenVPN نامعتبر است" }
-                    explicitRoutes.add("$network/\${bits.count { it == '1' }}")
+                    explicitRoutes.add("$network/${bits.count { it == '1' }}")
                 }
             }
         }
