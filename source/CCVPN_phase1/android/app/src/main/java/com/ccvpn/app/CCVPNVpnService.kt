@@ -281,8 +281,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun serviceStop() {
         // The core is already stopping its service; avoid recursive closeService().
         serviceScope.launch {
-            tunnelDescriptor?.close()
-            tunnelDescriptor = null
+            closeTunnelDescriptor()
             closeDefaultInterfaceMonitor(defaultInterfaceListener)
             activeConfig = null
             stopForeground(STOP_FOREGROUND_REMOVE)
