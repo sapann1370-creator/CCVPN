@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <application
+        android:name=".CCVPNApplication"
         android:allowBackup="false"
         android:label="CCVPN"
         android:theme="@android:style/Theme.Material.NoActionBar">
