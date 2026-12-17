@@ -263,7 +263,7 @@ fun CcVpnApp() {
                                 val report = ConfigCollector.collect()
                                 if (report.configs.isNotEmpty()) {
                                     val previous = configs.associateBy { it.stableKey }
-                                    val merged = report.configs.map { fresh ->
+                                    val mergedRemote = report.configs.map { fresh ->
                                         val old = previous[fresh.stableKey] ?: return@map fresh
                                         fresh.copy(
                                             ipAddress = old.ipAddress,
@@ -278,6 +278,8 @@ fun CcVpnApp() {
                                             vpnTestedAt = old.vpnTestedAt
                                         )
                                     }
+                                    val remoteKeys = mergedRemote.map { it.stableKey }.toSet()
+                                    val merged = mergedRemote + configs.filter { it.source == "local-import" && it.stableKey !in remoteKeys }
                                     configs = merged
                                     ConfigStorage.save(context, merged)
                                     collectMessage = "${report.configs.size} کانفیگ ذخیره شد | منابع موفق: ${report.successfulSources} | ناموفق: ${report.failedSources} | بدون کانفیگ: ${report.emptySources}؛ هنوز تست نشده‌اند."
@@ -579,7 +581,7 @@ private fun SettingsScreen(padding: PaddingValues, libboxReady: Boolean, libboxE
                 Text("$it · مبدل اولیه فعال", color = Color.White, modifier = Modifier.padding(13.dp))
             }
         }
-        Text("WireGuard و OpenVPN از طریق وارد کردن فایل محلی .conf و .ovpn قابل استفاده‌اند؛ دریافت خودکار این دو قالب از منابع عمومی هنوز اضافه نشده است.", color = Muted, fontSize = 11.sp)
+        Text("WireGuard و OpenVPN از طریق وارد کردن فایل محلی .conf و .ovpn قابل استفاده‌اند؛ پروفایل‌های دارای فایل جانبی یا ورود نام‌کاربری/رمز OpenVPN فعلاً پذیرفته نمی‌شوند.", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
         Text("تشخیص کشور با ipwho.is انجام می‌شود. آزمون تونل از Cloudflare استفاده می‌کند و IP خروجی VPN برای سرویس آزمون قابل مشاهده است. آزمون گروهی تا ۱۰۰ مگابایت داده مصرف می‌کند.", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
