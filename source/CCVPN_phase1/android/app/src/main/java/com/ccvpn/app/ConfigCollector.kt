@@ -43,6 +43,9 @@ data class CollectedConfig(
 data class CollectionReport(val configs: List<CollectedConfig>, val successfulSources: Int, val failedSources: Int, val emptySources: Int)
 
 object ConfigCollector {
+    private const val MAX_CONFIGS_PER_SOURCE = 1200
+    private const val MAX_CONFIGS_TOTAL = 4000
+
     // Public feeds only. All returned configurations are untrusted and unverified.
     private val sources = listOf(
         "https://raw.githubusercontent.com/morpheusadam/v2ray-config/main/subs/bundles/best.txt",
@@ -88,6 +91,7 @@ object ConfigCollector {
 
                             val parsed = LinkedHashMap<String, CollectedConfig>()
                             candidates.forEach { candidate ->
+                                if (parsed.size >= MAX_CONFIGS_PER_SOURCE) return@forEach
                                 val normalized = candidate.trim().trimEnd(',', ';', ')', ']', '}')
                                     .replace("&amp;", "&")
                                 val item = parseConfig(normalized, source) ?: return@forEach
@@ -109,6 +113,7 @@ object ConfigCollector {
         val unique = LinkedHashMap<String, CollectedConfig>()
         results.forEach { result ->
             result.configs.forEach { item ->
+                if (unique.size >= MAX_CONFIGS_TOTAL) return@forEach
                 val key = item.protocol + "|" + item.host.lowercase(Locale.ROOT) + "|" + item.port + "|" + item.id
                 if (!unique.containsKey(key)) unique[key] = item
             }
