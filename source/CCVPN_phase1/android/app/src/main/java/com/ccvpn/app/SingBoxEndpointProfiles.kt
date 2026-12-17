@@ -23,8 +23,13 @@ object SingBoxEndpointProfiles {
                 .put("public_key", publicKey)
                 .put("allowed_ips", JSONArray(allowedIps))
             peer["presharedkey"]?.takeIf { it.isNotBlank() }?.let { item.put("pre_shared_key", it) }
-            peer["persistentkeepalive"]?.toIntOrNull()?.let { item.put("persistent_keepalive_interval", it) }
-            peer["reserved"]?.split(",")?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.isNotEmpty() }?.let { reserved ->
+            peer["persistentkeepalive"]?.takeIf { it.isNotBlank() }?.let { value ->
+                val keepalive = value.toIntOrNull() ?: error("PersistentKeepalive نامعتبر است")
+                require(keepalive in 0..65535) { "PersistentKeepalive خارج از محدوده است" }
+                item.put("persistent_keepalive_interval", keepalive)
+            }
+            peer["reserved"]?.takeIf { it.isNotBlank() }?.let { value ->
+                val reserved = value.split(",").map { it.trim().toIntOrNull() ?: error("Reserved نامعتبر است") }
                 require(reserved.all { it in 0..255 }) { "مقادیر Reserved در WireGuard نامعتبر است" }
                 item.put("reserved", JSONArray(reserved))
             }
@@ -38,7 +43,11 @@ object SingBoxEndpointProfiles {
             .put("address", JSONArray(addresses))
             .put("private_key", privateKey)
             .put("peers", peers)
-        iface["mtu"]?.toIntOrNull()?.let { endpoint.put("mtu", it) }
+        iface["mtu"]?.takeIf { it.isNotBlank() }?.let { value ->
+            val mtu = value.toIntOrNull() ?: error("MTU در پروفایل WireGuard نامعتبر است")
+            require(mtu in 576..9000) { "MTU خارج از محدوده پشتیبانی است" }
+            endpoint.put("mtu", mtu)
+        }
         return root(endpoint)
     }
 
