@@ -39,6 +39,11 @@ private val Panel = Color(0xFF172337)
 private val Blue = Color(0xFF2563EB)
 private val Muted = Color(0xFF94A3B8)
 private val Green = Color(0xFF34D399)
+private val udpCapableProtocols = setOf("HYSTERIA2", "TUIC", "WIREGUARD", "OPENVPN", "SS")
+
+private fun canAttemptVpn(config: CollectedConfig): Boolean =
+    SingBoxConfigBuilder.supports(config) &&
+        (config.tcpReachable == true || config.protocol.uppercase() in udpCapableProtocols)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,7 +116,7 @@ fun CcVpnApp() {
                 SingBoxConfigBuilder.build(imported)
                 configs = (configs.filterNot { it.stableKey == imported.stableKey } + imported)
                 ConfigStorage.save(context, configs)
-                collectMessage = "پروفایل ${imported.protocol} وارد شد؛ برای بررسی و رتبه‌بندی آن، آزمون TCP و سپس آزمون تونل را اجرا کنید."
+                collectMessage = "پروفایل ${imported.protocol} وارد شد؛ برای بررسی و رتبه‌بندی آن، آزمون اولیه و سپس آزمون واقعی تونل را اجرا کنید."
             } catch (error: Exception) {
                 collectMessage = "وارد کردن پروفایل ناموفق بود: ${error.message ?: "فایل نامعتبر"}"
             }
@@ -147,7 +152,7 @@ fun CcVpnApp() {
         pendingBenchmark = null
     }
     fun startVpn() {
-        val candidates = configs.filter { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) }
+        val candidates = configs.filter { canAttemptVpn(it) }
         val candidate = candidates.filter { it.vpnWorking == true && it.vpnDownloadMbps != null }
             .maxByOrNull { it.vpnDownloadMbps ?: -1.0 }
             ?: candidates.minByOrNull { it.tcpLatencyMs ?: Long.MAX_VALUE }
@@ -179,7 +184,7 @@ fun CcVpnApp() {
         val candidates = configs.filter { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) }
             .sortedBy { it.tcpLatencyMs ?: Long.MAX_VALUE }.take(100)
         if (candidates.isEmpty()) {
-            benchmarkMessage = "ابتدا کانفیگ‌ها را دریافت و بررسی TCP را اجرا کنید."
+            benchmarkMessage = "ابتدا کانفیگ‌های عمومی یا فایل‌های پروفایل را وارد کنید."
             return
         }
         try {
@@ -356,7 +361,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
         item {
             Surface(
                 onClick = onConnect,
-                enabled = !benchmarking && configs.any { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) },
+                enabled = !benchmarking && configs.any { canAttemptVpn(it) },
                 shape = CircleShape,
                 color = Color(0xFF142B50),
                 border = androidx.compose.foundation.BorderStroke(3.dp, Blue),
