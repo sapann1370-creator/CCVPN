@@ -488,7 +488,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, s
         item {
             Surface(
                 onClick = onConnect,
-                enabled = storageReady && !benchmarking && configs.any { canAttemptVpn(it) },
+                enabled = storageReady && !benchmarking && !collecting && !auditing && configs.any { canAttemptVpn(it) },
                 shape = CircleShape,
                 color = Color(0xFF142B50),
                 border = androidx.compose.foundation.BorderStroke(3.dp, Blue),
