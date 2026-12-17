@@ -86,7 +86,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         }
         if (intent?.action == ACTION_BENCHMARK) {
             val configs = intent.getStringExtra(EXTRA_CONFIGS)
-            if (configs.isNullOrBlank() || configs.length > 8 * 1024 * 1024) {
+            if (configs.isNullOrBlank() || configs.length > 512 * 1024) {
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
@@ -168,6 +168,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         var bestId: String? = null
         var bestSpeed = -1.0
         var tested = 0
+        var completed = false
         try {
             ensureCommandServer()
             val entries = org.json.JSONArray(rawConfigs)
@@ -203,19 +204,20 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             val finalResult = TunnelHealthCheck.run(1024L * 1024L)
             if (bestId != null) updateStoredBenchmark(bestId!!, finalResult, true)
             updateNotification("بهترین سرور انتخاب شد · ${finalResult.downloadMbps.toInt()} Mbps")
+            completed = true
             sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون تمام شد؛ $tested سرور بررسی شد. بهترین سرعت: ${"%.2f".format(java.util.Locale.US, finalResult.downloadMbps)} Mbps"))
         } catch (error: Throwable) {
             Log.e(TAG, "VPN benchmark failed", error)
             updateNotification("آزمون سرعت ناموفق: ${error.message ?: "خطای ناشناخته"}")
             sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون کامل نشد: ${error.message ?: "خطای ناشناخته"}"))
-            if (bestConfig == null) stopTunnel()
+            if (!completed) stopTunnel()
         }
     }
 
     private fun updateStoredBenchmark(id: String, result: TunnelHealthResult?, working: Boolean) {
         val current = ConfigStorage.load(this)
         val updated = current.map { item ->
-            if (item.id != id) item else item.copy(
+            if (item.stableKey != id) item else item.copy(
                 vpnLatencyMs = result?.latencyMs,
                 vpnDownloadMbps = result?.downloadMbps,
                 vpnWorking = working,
