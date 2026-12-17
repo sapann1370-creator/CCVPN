@@ -35,7 +35,10 @@ data class CollectedConfig(
     val vpnDownloadMbps: Double? = null,
     val vpnWorking: Boolean? = null,
     val vpnTestedAt: Long? = null
-)
+) {
+    val stableKey: String
+        get() = "${protocol}|${host.lowercase(Locale.ROOT)}|${port}|${id}"
+}
 
 data class CollectionReport(val configs: List<CollectedConfig>, val successfulSources: Int, val failedSources: Int, val emptySources: Int)
 
