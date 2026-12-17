@@ -83,7 +83,7 @@ object SingBoxConfigBuilder {
         if (json.optInt("aid", 0) > 0) out.put("alter_id", json.optInt("aid"))
         val q = mutableMapOf<String, String>()
         val network = json.optString("net")
-        if (network.isNotBlank()) q["type"] = network
+        if (network.isNotBlank()) q["type"] = if (network.equals("h2", true)) "http" else network
         json.optString("host").takeIf { it.isNotBlank() }?.let { q["host"] = it }
         json.optString("path").takeIf { it.isNotBlank() }?.let { q["path"] = it }
         json.optString("sni").takeIf { it.isNotBlank() }?.let { q["sni"] = it }
@@ -180,6 +180,9 @@ object SingBoxConfigBuilder {
         }
         q["fp"]?.takeIf { it.isNotBlank() }?.let {
             tls.put("utls", JSONObject().put("enabled", true).put("fingerprint", it))
+        }
+        if (q["insecure"] == "1" || q["allowInsecure"] == "1" || q["allow_insecure"] == "true") {
+            tls.put("insecure", true)
         }
         if (q["security"] == "reality" || (!q["pbk"].isNullOrBlank())) {
             val publicKey = q["pbk"].orEmpty()
