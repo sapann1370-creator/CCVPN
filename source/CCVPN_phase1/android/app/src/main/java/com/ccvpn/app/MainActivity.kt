@@ -153,15 +153,25 @@ fun CcVpnApp() {
     }
     fun startVpn() {
         val candidates = configs.filter { canAttemptVpn(it) }
-        val candidate = candidates.filter { it.vpnWorking == true && it.vpnDownloadMbps != null }
-            .maxByOrNull { it.vpnDownloadMbps ?: -1.0 }
-            ?: candidates.minByOrNull { it.tcpLatencyMs ?: Long.MAX_VALUE }
-        if (candidate == null) {
-            connectionMessage = "سرور قابل‌استفاده‌ای پیدا نشد. کانفیگ‌های پشتیبانی‌شده را دریافت و بررسی کنید."
+        val ordered = (candidates.filter { it.vpnWorking == true && it.vpnDownloadMbps != null }
+            .sortedByDescending { it.vpnDownloadMbps ?: -1.0 } +
+            candidates.filter { it.vpnWorking != true }.sortedBy { it.tcpLatencyMs ?: Long.MAX_VALUE })
+            .distinctBy { it.stableKey }
+        var prepared: Pair<CollectedConfig, String>? = null
+        for (item in ordered) {
+            val built = runCatching { SingBoxConfigBuilder.build(item) }.getOrNull()
+            if (built != null) {
+                prepared = item to built
+                break
+            }
+        }
+        val candidate = prepared?.first
+        val config = prepared?.second
+        if (candidate == null || config == null) {
+            connectionMessage = "هیچ کانفیگ پشتیبانی‌شده‌ای برای اتصال معتبر نیست."
             return
         }
         try {
-            val config = SingBoxConfigBuilder.build(candidate)
             pendingConfig = config
             val permissionIntent = VpnService.prepare(context)
             if (permissionIntent == null) {
