@@ -86,8 +86,15 @@ object VpnProfileImporter {
             val line = raw.substringBefore('#').substringBefore(';').trim()
             if (line.isBlank()) return@forEach
             if (line.startsWith("[") && line.endsWith("]")) {
-                current = line.substring(1, line.length - 1).trim().lowercase(Locale.ROOT)
-                sections.getOrPut(current) { linkedMapOf() }
+                val sectionName = line.substring(1, line.length - 1).trim().lowercase(Locale.ROOT)
+                current = sectionName
+                if (sections.containsKey(current)) {
+                    require(sectionName == "peer") { "بخش تکراری [$sectionName] در پروفایل WireGuard" }
+                    var suffix = 2
+                    while (sections.containsKey("peer$suffix")) suffix++
+                    current = "peer$suffix"
+                }
+                sections[current] = linkedMapOf()
             } else if (current.isNotBlank()) {
                 val split = line.indexOf('=')
                 if (split > 0) {
