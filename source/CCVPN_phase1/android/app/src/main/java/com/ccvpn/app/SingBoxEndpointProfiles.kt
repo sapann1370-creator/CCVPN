@@ -147,6 +147,27 @@ object SingBoxEndpointProfiles {
             val flags = value.split(Regex("\\s+")).filter { it.isNotBlank() }
             if (flags.isNotEmpty()) endpoint.put("redirect_gateway_flags", JSONArray(flags))
         }
+        val explicitRoutes = mutableListOf<String>()
+        values("route").forEach { value ->
+            val parts = value.split(Regex("\\s+"))
+            val network = parts.firstOrNull().orEmpty()
+            if (network.contains("/")) {
+                explicitRoutes.add(network)
+            } else if (parts.size >= 2) {
+                val octets = parts[1].split(".").mapNotNull { it.toIntOrNull() }
+                if (octets.size == 4 && octets.all { it in 0..255 }) {
+                    val bits = octets.joinToString("") { it.toString(2).padStart(8, '0') }
+                    require(!bits.contains("01")) { "Netmask در route OpenVPN نامعتبر است" }
+                    explicitRoutes.add("$network/\${bits.count { it == '1' }}")
+                }
+            }
+        }
+        values("route-ipv6").forEach { value ->
+            value.split(Regex("\\s+")).firstOrNull()?.takeIf { it.contains("/") }?.let { explicitRoutes.add(it) }
+        }
+        if (explicitRoutes.isNotEmpty()) endpoint.put("routes", JSONArray(explicitRoutes))
+        values("route-gateway").firstOrNull()?.let { endpoint.put("route_gateway", it) }
+        values("route-metric").firstOrNull()?.toIntOrNull()?.let { endpoint.put("route_metric", it) }
         if (values("route-nopull").isNotEmpty()) endpoint.put("route_no_pull", true)
         values("mssfix").firstOrNull()?.split(Regex("\\s+"))?.firstOrNull()?.toIntOrNull()
             ?.let { endpoint.put("mss_fix", it) }
