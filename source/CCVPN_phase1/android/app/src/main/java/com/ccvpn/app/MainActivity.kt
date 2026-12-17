@@ -131,7 +131,10 @@ fun CcVpnApp() {
         SingBoxConfigBuilder.build(imported)
         val updated = configs.filterNot { it.stableKey == imported.stableKey } + imported
         configs = updated
-        scope.launch(Dispatchers.IO) { ConfigStorage.save(context, updated) }
+        scope.launch(Dispatchers.IO) {
+            runCatching { ConfigStorage.save(context, updated) }
+                .onFailure { withContext(Dispatchers.Main) { collectMessage = "ذخیره‌سازی رمزنگاری‌شده ناموفق بود." } }
+        }
         collectMessage = "پروفایل " + imported.protocol + " وارد شد؛ برای بررسی و رتبه‌بندی، آزمون اولیه و سپس آزمون واقعی تونل را اجرا کنید."
     }
     val profileImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
