@@ -111,9 +111,9 @@ fun CcVpnApp() {
                 SingBoxConfigBuilder.build(imported)
                 configs = (configs.filterNot { it.stableKey == imported.stableKey } + imported)
                 ConfigStorage.save(context, configs)
-                collectMessage = "پروفایل \${imported.protocol} وارد شد؛ برای بررسی و رتبه‌بندی آن، آزمون TCP و سپس آزمون تونل را اجرا کنید."
+                collectMessage = "پروفایل ${imported.protocol} وارد شد؛ برای بررسی و رتبه‌بندی آن، آزمون TCP و سپس آزمون تونل را اجرا کنید."
             } catch (error: Exception) {
-                collectMessage = "وارد کردن پروفایل ناموفق بود: \${error.message ?: "فایل نامعتبر"}"
+                collectMessage = "وارد کردن پروفایل ناموفق بود: ${error.message ?: "فایل نامعتبر"}"
             }
         }
     }
