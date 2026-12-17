@@ -47,6 +47,9 @@ object TunnelHealthCheck {
                     if (count < 0) break
                     received += count
                     if (received > expectedBytes + 64 * 1024) {
+                        error("حجم پاسخ آزمون سرعت بیش از حد مجاز است")
+                    }
+                    if (received > expectedBytes + 64 * 1024) {
                         error("حجم پاسخ آزمون بیش از حد مجاز است")
                     }
                 }
