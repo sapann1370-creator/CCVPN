@@ -120,7 +120,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 throw cancelled
             } catch (error: Exception) {
                 Log.e(TAG, "VPN start failed (${error.javaClass.simpleName})")
-                publishConnectionStatus("اتصال ناموفق: ${error.message ?: "خطای ناشناخته"}")
+                publishConnectionStatus("اتصال ناموفق (" + error.javaClass.simpleName + ")")
                 stopTunnel()
             }
         }
@@ -330,7 +330,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         serviceScope.launch {
             runCatching {
                 commandServer?.startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
-            }.onFailure { Log.e(TAG, "VPN reload failed", it) }
+            }.onFailure { Log.e(TAG, "VPN reload failed (" + it.javaClass.simpleName + ")") }
         }
     }
 
