@@ -101,6 +101,90 @@ class VpnProfileImporterTest {
         assertRejected { VpnProfileImporter.parse(profile, "bad-port.conf") }
     }
 
+    @Test
+    fun openVpnIPv6RoutesAreValidatedAndConverted() {
+        val profile = openVpnProfile + "\nroute-ipv6 2001:db8:abcd::/48"
+        val endpoint = JSONObject(SingBoxEndpointProfiles.buildOpenVpn(profile))
+            .getJSONArray("endpoints")
+            .getJSONObject(0)
+        val routes = endpoint.getJSONArray("routes")
+        assertEquals(2, routes.length())
+        assertTrue(routes.getString(1).startsWith("2001:db8:abcd:"))
+        assertTrue(routes.getString(1).endsWith("/48"))
+    }
+
+    @Test
+    fun openVpnRouteWithoutMaskBecomesHostRoute() {
+        val profile = openVpnProfile.replace(
+            "route 10.10.0.0 255.255.0.0",
+            "route 10.10.0.7"
+        )
+        val endpoint = JSONObject(SingBoxEndpointProfiles.buildOpenVpn(profile))
+            .getJSONArray("endpoints")
+            .getJSONObject(0)
+        assertEquals("10.10.0.7/32", endpoint.getJSONArray("routes").getString(0))
+    }
+
+    @Test
+    fun openVpnDefaultNetmaskBecomesHostRoute() {
+        val profile = openVpnProfile.replace(
+            "route 10.10.0.0 255.255.0.0",
+            "route 10.10.0.7 default"
+        )
+        val endpoint = JSONObject(SingBoxEndpointProfiles.buildOpenVpn(profile))
+            .getJSONArray("endpoints")
+            .getJSONObject(0)
+        assertEquals("10.10.0.7/32", endpoint.getJSONArray("routes").getString(0))
+    }
+
+    @Test
+    fun openVpnNonContiguousNetmaskIsRejected() {
+        val profile = openVpnProfile.replace(
+            "route 10.10.0.0 255.255.0.0",
+            "route 10.10.0.0 255.0.255.0"
+        )
+        assertRejected { SingBoxEndpointProfiles.buildOpenVpn(profile) }
+    }
+
+    @Test
+    fun openVpnInvalidCidrPrefixesAreRejected() {
+        val badIpv4 = openVpnProfile.replace(
+            "route 10.10.0.0 255.255.0.0",
+            "route 10.10.0.0/33"
+        )
+        assertRejected { SingBoxEndpointProfiles.buildOpenVpn(badIpv4) }
+
+        val badIpv6 = openVpnProfile + "\nroute-ipv6 2001:db8::/129"
+        assertRejected { SingBoxEndpointProfiles.buildOpenVpn(badIpv6) }
+    }
+
+    @Test
+    fun wireGuardInvalidMtuKeepaliveAndReservedValuesAreRejected() {
+        val badMtu = wireGuardProfile.replace("MTU = 1420", "MTU = 500")
+        assertRejected { SingBoxEndpointProfiles.buildWireGuard(badMtu) }
+
+        val badKeepalive = wireGuardProfile.replace(
+            "PersistentKeepalive = 25",
+            "PersistentKeepalive = 65536"
+        )
+        assertRejected { SingBoxEndpointProfiles.buildWireGuard(badKeepalive) }
+
+        val badReserved = wireGuardProfile.replace(
+            "PersistentKeepalive = 25",
+            "PersistentKeepalive = 25\nReserved = 0, 256, 1"
+        )
+        assertRejected { SingBoxEndpointProfiles.buildWireGuard(badReserved) }
+    }
+
+    @Test
+    fun openVpnStaticKeyAndTapProfilesAreRejected() {
+        assertRejected {
+            VpnProfileImporter.parse(openVpnProfile + "\nsecret static.key", "static-key.ovpn")
+        }
+        val tapProfile = openVpnProfile.replace("dev tun", "dev tap")
+        assertRejected { VpnProfileImporter.parse(tapProfile, "tap.ovpn") }
+    }
+
     private fun assertRejected(block: () -> Unit) {
         try {
             block()
