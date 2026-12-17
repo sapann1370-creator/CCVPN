@@ -356,7 +356,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
         item {
             Surface(
                 onClick = onConnect,
-                enabled = configs.any { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) },
+                enabled = !benchmarking && configs.any { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) },
                 shape = CircleShape,
                 color = Color(0xFF142B50),
                 border = androidx.compose.foundation.BorderStroke(3.dp, Blue),
