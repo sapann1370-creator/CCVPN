@@ -41,6 +41,8 @@ fun CcVpnApp() {
     var configs by remember(context) { mutableStateOf(ConfigStorage.load(context)) }
     var collecting by remember { mutableStateOf(false) }
     var collectMessage by remember { mutableStateOf("برای دریافت کانفیگ‌های عمومی، دکمه زیر را بزنید.") }
+    var auditing by remember { mutableStateOf(false) }
+    var auditMessage by remember { mutableStateOf("پس از دریافت کانفیگ‌ها، بررسی اولیه سرورها را اجرا کنید.") }
     val scope = rememberCoroutineScope()
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -77,26 +79,47 @@ fun CcVpnApp() {
             }
         ) { padding ->
             when (selectedTab) {
-                0 -> HomeScreen(padding, configs, collecting, collectMessage) {
-                    scope.launch {
-                        collecting = true
-                        collectMessage = "در حال دریافت از منابع عمومی..."
-                        try {
-                            val report = ConfigCollector.collect()
-                            if (report.configs.isNotEmpty()) {
-                                configs = report.configs
-                                ConfigStorage.save(context, report.configs)
-                                collectMessage = "${report.configs.size} کانفیگ ذخیره شد | منابع موفق: ${report.successfulSources} | ناموفق: ${report.failedSources} | بدون کانفیگ: ${report.emptySources}؛ هنوز تست نشده‌اند."
-                            } else {
-                                collectMessage = "کانفیگ تازه‌ای پیدا نشد | منابع موفق: ${report.successfulSources} | ناموفق: ${report.failedSources}؛ فهرست قبلی حفظ شد."
+                0 -> HomeScreen(
+                    padding, configs, collecting, collectMessage, auditing, auditMessage,
+                    onCollect = {
+                        scope.launch {
+                            collecting = true
+                            collectMessage = "در حال دریافت از منابع عمومی..."
+                            try {
+                                val report = ConfigCollector.collect()
+                                if (report.configs.isNotEmpty()) {
+                                    configs = report.configs
+                                    ConfigStorage.save(context, report.configs)
+                                    collectMessage = "${report.configs.size} کانفیگ ذخیره شد | منابع موفق: ${report.successfulSources} | ناموفق: ${report.failedSources} | بدون کانفیگ: ${report.emptySources}؛ هنوز تست نشده‌اند."
+                                } else {
+                                    collectMessage = "کانفیگ تازه‌ای پیدا نشد | منابع موفق: ${report.successfulSources} | ناموفق: ${report.failedSources}؛ فهرست قبلی حفظ شد."
+                                }
+                            } catch (_: Exception) {
+                                collectMessage = "دریافت ناموفق بود؛ اتصال اینترنت را بررسی کنید."
+                            } finally {
+                                collecting = false
                             }
-                        } catch (_: Exception) {
-                            collectMessage = "دریافت ناموفق بود؛ اتصال اینترنت را بررسی کنید."
-                        } finally {
-                            collecting = false
+                        }
+                    },
+                    onAudit = {
+                        scope.launch {
+                            auditing = true
+                            auditMessage = "در حال بررسی اتصال TCP و تشخیص کشور؛ این بررسی اتصال کامل VPN نیست..."
+                            try {
+                                val checked = ServerDiagnostics.audit(context, configs)
+                                configs = checked
+                                ConfigStorage.save(context, checked)
+                                val reachable = checked.count { it.tcpReachable == true }
+                                val countries = checked.count { !it.countryCode.isNullOrBlank() }
+                                auditMessage = "بررسی شد: ${checked.size} | پاسخ TCP: $reachable | دارای کد کشور: $countries | سرعت دانلود VPN هنوز اندازه‌گیری نشده است."
+                            } catch (_: Exception) {
+                                auditMessage = "بررسی سرورها کامل نشد؛ اتصال اینترنت را بررسی کنید."
+                            } finally {
+                                auditing = false
+                            }
                         }
                     }
-                }
+                )
                 1 -> CountriesScreen(padding, configs)
                 2 -> TopScreen(padding, configs)
                 else -> SettingsScreen(padding)
@@ -106,7 +129,7 @@ fun CcVpnApp() {
 }
 
 @Composable
-private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, onCollect: () -> Unit) {
+private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, collecting: Boolean, collectMessage: String, auditing: Boolean, auditMessage: String, onCollect: () -> Unit, onAudit: () -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -187,6 +210,21 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
             Spacer(Modifier.height(10.dp))
             Text(collectMessage, color = Muted, fontSize = 12.sp)
         }
+        item {
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = onAudit,
+                enabled = !auditing && !collecting && configs.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                Icon(Icons.Default.Speed, null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (auditing) "در حال بررسی..." else "بررسی کشور و دسترسی اولیه سرورها")
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(auditMessage, color = Muted, fontSize = 11.sp)
+        }
         if (configs.isNotEmpty()) {
             item {
                 Spacer(Modifier.height(12.dp))
@@ -223,16 +261,14 @@ private fun MetricCard(title: String, value: String, modifier: Modifier = Modifi
 
 @Composable
 private fun CountriesScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
-    val countries = configs.mapNotNull { it.countryCode }
-        .filter { it.matches(Regex("[A-Z]{2}")) }
-        .groupingBy { it }
-        .eachCount()
-        .toList()
-        .sortedByDescending { it.second }
+    val countries = configs.filter { !it.countryCode.isNullOrBlank() }
+        .groupBy { it.countryCode!! }
+        .map { (code, items) -> Triple(code, items.firstNotNullOfOrNull { it.countryName } ?: code, items.size) }
+        .sortedByDescending { it.third }
 
     Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
         Text("کشورها و سرورها", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text("کشورهای استخراج‌شده از برچسب کانفیگ‌ها؛ هنوز با موقعیت IP تأیید نشده‌اند.", color = Muted, fontSize = 12.sp)
+        Text("کشورها پس از بررسی IP سرور نمایش داده می‌شوند؛ اطلاعات جغرافیایی تقریبی است.", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(16.dp))
         if (countries.isEmpty()) {
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
@@ -242,15 +278,18 @@ private fun CountriesScreen(padding: PaddingValues, configs: List<CollectedConfi
                 )
             }
         } else {
-            countries.forEach { (code, count) ->
+            countries.forEach { (code, name, count) ->
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
                     colors = CardDefaults.cardColors(containerColor = Panel)
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(code, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Column {
+                            Text(name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text(code, color = Muted, fontSize = 11.sp)
+                        }
                         Spacer(Modifier.weight(1f))
-                        Text("$count کانفیگ", color = Muted, fontSize = 12.sp)
+                        Text("$count سرور", color = Muted, fontSize = 12.sp)
                     }
                 }
             }
@@ -263,17 +302,29 @@ private fun TopScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
     Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
         Text("۱۰۰ سرور برتر", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
-        Text("دریافت‌شده: ${configs.size} کانفیگ", color = Muted, fontSize = 12.sp)
+        val ranked = configs.filter { it.tcpReachable == true }
+            .sortedBy { it.tcpLatencyMs ?: Long.MAX_VALUE }
+            .take(100)
+        Text("دریافت‌شده: ${configs.size} | پاسخ TCP: ${ranked.size}", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(12.dp))
         Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
             Text(
-                if (configs.isEmpty()) {
-                    "هنوز کانفیگی دریافت نشده است."
-                } else {
-                    "کانفیگ‌ها دریافت شده‌اند، اما تا زمان تست واقعی اتصال، پایداری و سرعت، رتبه‌بندی و معرفی ۱۰۰ مورد برتر انجام نمی‌شود."
-                },
+                "این رتبه‌بندی فقط بر اساس زمان پاسخ TCP است؛ هنوز تست دست‌دهی پروتکل VPN و سرعت دانلود از داخل تونل انجام نشده است.",
                 color = Muted, modifier = Modifier.padding(18.dp)
             )
+        }
+        Spacer(Modifier.height(12.dp))
+        ranked.forEachIndexed { index, config ->
+            Card(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                colors = CardDefaults.cardColors(containerColor = Panel)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(13.dp)) {
+                    Text("${index + 1}. ${config.remark.take(42)}", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("${config.protocol} · ${config.countryName ?: config.countryCode ?: "کشور نامشخص"}", color = Muted, fontSize = 11.sp)
+                    Text("${config.host}:${config.port} · ${config.tcpLatencyMs ?: "--"} ms", color = Green, fontSize = 12.sp)
+                }
+            }
         }
     }
 }
