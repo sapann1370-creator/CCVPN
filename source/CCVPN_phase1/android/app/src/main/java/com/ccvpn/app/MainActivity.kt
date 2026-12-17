@@ -39,7 +39,7 @@ private val Panel = Color(0xFF172337)
 private val Blue = Color(0xFF2563EB)
 private val Muted = Color(0xFF94A3B8)
 private val Green = Color(0xFF34D399)
-private val udpCapableProtocols = setOf("HYSTERIA2", "TUIC", "WIREGUARD", "OPENVPN", "SS")
+private val udpCapableProtocols = setOf("HYSTERIA2", "TUIC", "WIREGUARD", "OPENVPN", "SS", "SOCKS", "SOCKS5")
 
 private fun canAttemptVpn(config: CollectedConfig): Boolean =
     SingBoxConfigBuilder.supports(config) &&
