@@ -122,7 +122,7 @@ fun CcVpnApp() {
                 )
                 1 -> CountriesScreen(padding, configs)
                 2 -> TopScreen(padding, configs)
-                else -> SettingsScreen(padding)
+                else -> SettingsScreen(padding, CCVPNApplication.libboxReady, CCVPNApplication.libboxInitError)
             }
         }
     }
@@ -353,7 +353,7 @@ private fun TopScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
 }
 
 @Composable
-private fun SettingsScreen(padding: PaddingValues) {
+private fun SettingsScreen(padding: PaddingValues, libboxReady: Boolean, libboxError: String?) {
     Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
         Text("تنظیمات", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(16.dp))
@@ -370,6 +370,10 @@ private fun SettingsScreen(padding: PaddingValues) {
         Spacer(Modifier.height(12.dp))
         Text("تشخیص کشور با سرویس رایگان ipwho.is انجام می‌شود؛ IP سرورهای عمومی برای این کار به آن سرویس ارسال می‌شود و نتیجه روی گوشی ذخیره می‌شود.", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
+        Text(if (libboxReady) "هسته sing-box بارگذاری شده؛ سرویس VPN هنوز متصل نیست." else "هسته sing-box بارگذاری نشد: ${libboxError ?: "وضعیت در حال بررسی یا نامشخص"}", color = if (libboxReady) Green else Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
+        Text("مجوز نرم‌افزار: GPL-3.0-or-later. متن کامل مجوز در مخزن، فایل LICENSE موجود است. این نرم‌افزار بدون ضمانت ارائه می‌شود و سورس متناظر باید همراه نسخه‌های توزیعی در دسترس باشد.", color = Muted, fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
         Text("نسخه 0.1.0 · زیرساخت اولیه", color = Muted, fontSize = 11.sp)
     }
 }
