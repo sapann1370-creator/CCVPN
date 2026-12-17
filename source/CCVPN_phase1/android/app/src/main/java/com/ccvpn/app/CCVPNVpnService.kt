@@ -39,8 +39,10 @@ import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
 import io.nekohasekai.libbox.newCommandServer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -69,6 +71,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile private var benchmarkJob: Job? = null
     @Volatile private var commandServer: CommandServer? = null
     @Volatile private var activeConfig: String? = null
     @Volatile private var tunnelDescriptor: android.os.ParcelFileDescriptor? = null
@@ -83,6 +86,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            benchmarkJob?.cancel()
             stopTunnel()
             return START_NOT_STICKY
         }
@@ -93,7 +97,8 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 return START_NOT_STICKY
             }
             startForeground(NOTIFICATION_ID, notification("آماده‌سازی آزمون سرعت سرورها"))
-            serviceScope.launch { runBenchmark(configs) }
+            benchmarkJob?.cancel()
+            benchmarkJob = serviceScope.launch { runBenchmark(configs) }
             return START_NOT_STICKY
         }
         val config = intent?.getStringExtra(EXTRA_CONFIG)
@@ -213,6 +218,9 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             publishConnectionStatus("بهترین سرور انتخاب شد · ${finalResult.downloadMbps.toInt()} Mbps")
             completed = true
             sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون تمام شد؛ $tested سرور بررسی شد. بهترین سرعت: ${"%.2f".format(java.util.Locale.US, finalResult.downloadMbps)} Mbps"))
+        } catch (cancelled: CancellationException) {
+            sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", "آزمون توسط کاربر متوقف شد."))
+            throw cancelled
         } catch (error: Throwable) {
             Log.e(TAG, "VPN benchmark failed", error)
             publishConnectionStatus("آزمون سرعت ناموفق: ${error.message ?: "خطای ناشناخته"}")
