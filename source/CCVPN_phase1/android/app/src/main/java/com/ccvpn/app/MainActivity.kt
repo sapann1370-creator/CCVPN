@@ -55,6 +55,15 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun CcVpnApp() {
     val context = LocalContext.current
+    var libboxReadyState by remember { mutableStateOf(CCVPNApplication.libboxReady) }
+    var libboxInitErrorState by remember { mutableStateOf(CCVPNApplication.libboxInitError) }
+    LaunchedEffect(Unit) {
+        while (!libboxReadyState && libboxInitErrorState == null) {
+            delay(150)
+            libboxReadyState = CCVPNApplication.libboxReady
+            libboxInitErrorState = CCVPNApplication.libboxInitError
+        }
+    }
     var selectedTab by remember { mutableStateOf(0) }
     var configs by remember(context) { mutableStateOf(ConfigStorage.load(context)) }
     var collecting by remember { mutableStateOf(false) }
@@ -341,7 +350,7 @@ fun CcVpnApp() {
                 )
                 1 -> CountriesScreen(padding, configs)
                 2 -> TopScreen(padding, configs)
-                else -> SettingsScreen(padding, CCVPNApplication.libboxReady, CCVPNApplication.libboxInitError)
+                else -> SettingsScreen(padding, libboxReadyState, libboxInitErrorState)
             }
         }
     }
