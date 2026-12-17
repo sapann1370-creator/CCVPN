@@ -196,14 +196,14 @@ object ConfigCollector {
                 val padded = encoded + "=".repeat((4 - encoded.length % 4) % 4)
                 val jsonText = Base64.decode(padded, Base64.DEFAULT or Base64.URL_SAFE).toString(Charsets.UTF_8)
                 val json = JSONObject(jsonText)
-                val host = json.optString("add").takeIf { it.isNotBlank() } ?: return null
+                val host = json.optString("add").takeIf { it.isNotBlank() }?.let(::normalizeHost) ?: return null
                 val port = json.optString("port").toIntOrNull()?.takeIf { it in 1..65535 } ?: return null
                 val id = json.optString("id").takeIf { it.isNotBlank() } ?: return null
                 return CollectedConfig(id, line, "VMESS", host, port, remark.ifBlank { host }, countryFrom(remark), source)
             }
 
             val parsedUri = if (protocol == "ss") parseShadowsocksUri(line) else URI(line.substringBefore('#'))
-            val host = parsedUri.host?.takeIf { it.isNotBlank() } ?: return null
+            val host = parsedUri.host?.takeIf { it.isNotBlank() }?.let(::normalizeHost) ?: return null
             val port = parsedUri.port.takeIf { it in 1..65535 } ?: return null
             if (protocol in setOf("vless", "trojan", "hysteria2", "hysteria", "tuic") &&
                 parsedUri.userInfo.isNullOrBlank()
@@ -237,6 +237,8 @@ object ConfigCollector {
         val suffix = rawPayload.substringAfter('?', "").let { if (it.isBlank()) "" else "?$it" }
         return URI("ss://$decoded$suffix")
     }
+
+    private fun normalizeHost(host: String): String = host.removePrefix("[").removeSuffix("]")
 
     private fun countryFrom(remark: String): String? =
         Regex("\\[([A-Za-z]{2})\\]").find(remark)?.groupValues?.get(1)?.uppercase(Locale.ROOT)
