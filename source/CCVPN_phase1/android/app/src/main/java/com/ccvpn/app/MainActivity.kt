@@ -181,8 +181,14 @@ fun CcVpnApp() {
         }
     }
     fun startBenchmark() {
-        val candidates = configs.filter { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) }
-            .sortedBy { it.tcpLatencyMs ?: Long.MAX_VALUE }.take(100)
+        val supported = configs.filter { canAttemptVpn(it) }
+        val tcpCandidates = supported.filter { it.tcpReachable == true }
+            .sortedBy { it.tcpLatencyMs ?: Long.MAX_VALUE }
+        val udpCandidates = supported.filter {
+            it.protocol.uppercase() in udpCapableProtocols && it.tcpReachable != true
+        }.sortedByDescending { it.lastTestAt ?: 0L }
+        val candidates = (tcpCandidates.take(70) + udpCandidates.take(100) + tcpCandidates.drop(70))
+            .distinctBy { it.stableKey }.take(100)
         if (candidates.isEmpty()) {
             benchmarkMessage = "ابتدا کانفیگ‌های عمومی یا فایل‌های پروفایل را وارد کنید."
             return
@@ -356,7 +362,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
                 color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold
             )
         }
-        item { Text("کانفیگ‌های عمومی ناشناس‌اند؛ آزمون سرعت، هر سرور را با تونل واقعی و دانلود آزمایشی ۱ مگابایتی بررسی می‌کند.", color = Muted, fontSize = 11.sp) }
+        item { Text("کانفیگ‌های عمومی ناشناس‌اند؛ آزمون سرعت، هر سرور را با تونل واقعی و دانلود آزمایشی ۱ مگابایتی بررسی می‌کند. بعضی پروتکل‌ها فقط UDP دارند و با TCP سنجیده نمی‌شوند.", color = Muted, fontSize = 11.sp) }
         item { Spacer(Modifier.height(26.dp)) }
         item {
             Surface(
@@ -435,7 +441,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
             }
         }
         item {
-            OutlinedButton(onClick = onBenchmark, enabled = !benchmarking && !collecting && !auditing && configs.any { it.tcpReachable == true && SingBoxConfigBuilder.supports(it) }, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onBenchmark, enabled = !benchmarking && !collecting && !auditing && configs.any { canAttemptVpn(it) }, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Speed, null)
                 Spacer(Modifier.width(8.dp))
                 Text(if (benchmarking) "در حال آزمون واقعی سرورها..." else "آزمون واقعی سرعت تا ۱۰۰ سرور")
