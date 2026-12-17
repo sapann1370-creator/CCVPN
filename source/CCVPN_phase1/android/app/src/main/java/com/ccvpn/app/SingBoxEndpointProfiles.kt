@@ -169,7 +169,11 @@ object SingBoxEndpointProfiles {
                 explicitRoutes.add(parseIpv4Cidr(network))
             } else {
                 val address = parseIpv4Address(network)
-                val prefix = if (parts.size >= 2) ipv4NetmaskPrefix(parts[1]) else 32
+                val prefix = if (parts.size < 2 || parts[1].equals("default", true)) {
+                    32
+                } else {
+                    ipv4NetmaskPrefix(parts[1])
+                }
                 explicitRoutes.add("$address/$prefix")
             }
         }
