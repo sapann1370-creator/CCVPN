@@ -531,14 +531,15 @@ private fun SettingsScreen(padding: PaddingValues, libboxReady: Boolean, libboxE
         Spacer(Modifier.height(16.dp))
         Text("پروتکل‌های هدف", color = Muted)
         Spacer(Modifier.height(8.dp))
-        listOf("VLESS", "VMess", "Trojan", "Shadowsocks", "Hysteria2", "TUIC", "WireGuard", "OpenVPN", "SOCKS").forEach {
+        listOf("VLESS", "VMess", "Trojan", "Shadowsocks", "Hysteria2", "TUIC", "SOCKS").forEach {
             Card(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
                 colors = CardDefaults.cardColors(containerColor = Panel)
             ) {
-                Text(it, color = Color.White, modifier = Modifier.padding(13.dp))
+                Text("$it · مبدل اولیه فعال", color = Color.White, modifier = Modifier.padding(13.dp))
             }
         }
+        Text("WireGuard و OpenVPN هنوز در مسیر ورود پروفایل و آزمون سازگاری قرار دارند و فعلاً از فهرست اتصال خودکار انتخاب نمی‌شوند.", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
         Text("تشخیص کشور با ipwho.is انجام می‌شود. آزمون تونل از Cloudflare استفاده می‌کند و IP خروجی VPN برای سرویس آزمون قابل مشاهده است. آزمون گروهی تا ۱۰۰ مگابایت داده مصرف می‌کند.", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
@@ -546,6 +547,6 @@ private fun SettingsScreen(padding: PaddingValues, libboxReady: Boolean, libboxE
         Spacer(Modifier.height(8.dp))
         Text("مجوز نرم‌افزار: GPL-3.0-only. متن کامل مجوز در مخزن، فایل LICENSE موجود است. این نرم‌افزار بدون ضمانت ارائه می‌شود و سورس متناظر باید همراه نسخه‌های توزیعی در دسترس باشد.", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(8.dp))
-        Text("نسخه 0.1.0 · زیرساخت اولیه", color = Muted, fontSize = 11.sp)
+        Text("نسخه 0.1.0 · نسخه توسعه و آزمایش‌نشده", color = Muted, fontSize = 11.sp)
     }
 }
