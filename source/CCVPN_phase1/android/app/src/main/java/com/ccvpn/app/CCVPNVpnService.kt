@@ -106,6 +106,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             stopSelf(startId)
             return START_NOT_STICKY
         }
+        benchmarkJob?.cancel()
         activeConfig = config
         startForeground(NOTIFICATION_ID, notification("در حال راه‌اندازی تونل"))
         serviceScope.launch {
