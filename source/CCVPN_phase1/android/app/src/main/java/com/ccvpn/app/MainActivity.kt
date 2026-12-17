@@ -195,10 +195,16 @@ fun CcVpnApp() {
         }
         try {
             val array = JSONArray()
+            var skipped = 0
             candidates.forEach { item ->
-                array.put(JSONObject().put("id", item.stableKey).put("remark", item.remark)
-                    .put("config", SingBoxConfigBuilder.build(item)))
+                try {
+                    array.put(JSONObject().put("id", item.stableKey).put("remark", item.remark)
+                        .put("config", SingBoxConfigBuilder.build(item)))
+                } catch (_: Exception) {
+                    skipped++
+                }
             }
+            require(array.length() > 0) { "هیچ‌یک از کانفیگ‌ها برای ساخت تنظیمات sing-box معتبر نبود" }
             val raw = array.toString()
             require(raw.length <= 512 * 1024) { "حجم فهرست کانفیگ‌ها بیش از حد مجاز است" }
             pendingBenchmark = raw
@@ -210,7 +216,7 @@ fun CcVpnApp() {
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
                 benchmarking = true
-                benchmarkMessage = "آزمون شروع شد؛ اعلان CCVPN وضعیت را نشان می‌دهد."
+                benchmarkMessage = "آزمون " + array.length() + " سرور شروع شد؛ " + skipped + " کانفیگ نامعتبر کنار گذاشته شد."
                 pendingBenchmark = null
             } else {
                 vpnPermissionLauncher.launch(permissionIntent)
