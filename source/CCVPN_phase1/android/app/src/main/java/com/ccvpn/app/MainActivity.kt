@@ -211,7 +211,7 @@ private fun HomeScreen(padding: PaddingValues, configs: List<CollectedConfig>, c
                 color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold
             )
         }
-        item { Text("کانفیگ‌های عمومی ناشناس‌اند؛ اتصال فقط پس از بررسی اولیه TCP قابل درخواست است.", color = Muted, fontSize = 11.sp) }
+        item { Text("کانفیگ‌های عمومی ناشناس‌اند؛ پس از اتصال، آزمون مسیر VPN و دانلود ۵ مگابایت انجام می‌شود.", color = Muted, fontSize = 11.sp) }
         item { Spacer(Modifier.height(26.dp)) }
         item {
             Surface(
@@ -427,7 +427,7 @@ private fun SettingsScreen(padding: PaddingValues, libboxReady: Boolean, libboxE
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text("تشخیص کشور با سرویس رایگان ipwho.is انجام می‌شود؛ IP سرورهای عمومی برای این کار به آن سرویس ارسال می‌شود و نتیجه روی گوشی ذخیره می‌شود.", color = Muted, fontSize = 11.sp)
+        Text("تشخیص کشور با ipwho.is انجام می‌شود. پس از اتصال نیز آزمون ۵ مگابایتی از Cloudflare اجرا می‌شود؛ IP خروجی VPN برای سرویس آزمون قابل مشاهده است.", color = Muted, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
         Text(if (libboxReady) "هسته sing-box بارگذاری شده؛ آداپتور سرویس VPN و مسیر درخواست مجوز اضافه شده‌اند، اما هنوز روی دستگاه آزمایش نشده‌اند." else "هسته sing-box بارگذاری نشد: ${libboxError ?: "وضعیت در حال بررسی یا نامشخص"}", color = if (libboxReady) Green else Muted, fontSize = 11.sp)
         Spacer(Modifier.height(8.dp))
