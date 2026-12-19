@@ -155,7 +155,7 @@ fun CcVpnApp() {
                             .thenBy { it.vpnTestedAt ?: 0L }
                             .thenBy { it.tcpLatencyMs ?: Long.MAX_VALUE }
                     )
-                    .take(12)
+                    .take(3)
                 candidates.forEach { item ->
                     runCatching {
                         queue.put(
