@@ -254,6 +254,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         var savedConfigs = ConfigStorage.load(this)
         var connected = false
         var tested = 0
+        var lastFailure = "علت دقیق مشخص نشد"
         try {
             ensureCommandServer()
             val entries = org.json.JSONArray(rawConfigs)
@@ -272,14 +273,15 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 updateNotification(progress)
                 publishConnectionStatus(progress)
                 val result = try {
-                    withTimeoutOrNull(8_000L) {
+                    withTimeoutOrNull(12_000L) {
                         serverOrFail().startOrReloadService(config, emptyOverrideOptions())
                         TunnelHealthCheck.checkConnectivity()
-                    }
+                    }.also { if (it == null) lastFailure = "مهلت ۱۲ ثانیه‌ای راه‌اندازی یا بررسی اینترنت تمام شد" }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    Log.w(TAG, "Smart-connect candidate failed for $remark (${error.javaClass.simpleName})")
+                    lastFailure = (error.message ?: error.javaClass.simpleName).take(100)
+                    Log.w(TAG, "Smart-connect candidate failed for $remark (${error.javaClass.simpleName})", error)
                     null
                 }
                 if (result != null) {
@@ -312,7 +314,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             ConfigStorage.save(this, savedConfigs)
             if (!connected) {
                 val message = if (tested == 0) "هیچ سرور قابل‌آزمایشی پیدا نشد."
-                    else "اتصال برقرار نشد؛ ${tested} سرور بررسی شد. دوباره جست‌وجو کنید."
+                    else "اتصال برقرار نشد؛ ${tested} سرور بررسی شد. علت آخر: $lastFailure"
                 publishConnectionStatus(message)
                 sendBroadcast(Intent(ACTION_SMART_CONNECT_FINISHED).setPackage(packageName)
                     .putExtra("message", message).putExtra("connected", false))
