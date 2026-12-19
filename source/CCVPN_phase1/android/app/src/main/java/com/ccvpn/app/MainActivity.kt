@@ -644,19 +644,31 @@ private fun MetricCard(title: String, value: String, modifier: Modifier = Modifi
 
 @Composable
 private fun CountriesScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
-    val countries = configs.filter { !it.countryCode.isNullOrBlank() }
-        .groupBy { it.countryCode!! }
-        .map { (code, items) -> Triple(code, items.firstNotNullOfOrNull { it.countryName } ?: code, items.size) }
-        .sortedByDescending { it.third }
+    val knownCountries = configs.filter {
+        !it.countryCode.isNullOrBlank() || !it.countryName.isNullOrBlank()
+    }.groupBy {
+        it.countryCode?.takeIf(String::isNotBlank)
+            ?: it.countryName?.takeIf(String::isNotBlank)
+            ?: "متفرقه"
+    }.map { (key, items) ->
+        Triple(key, items.firstNotNullOfOrNull { it.countryName } ?: key, items.size)
+    }.sortedByDescending { it.third }
+
+    val unknownCount = configs.count {
+        it.countryCode.isNullOrBlank() && it.countryName.isNullOrBlank()
+    }
+    val countries = knownCountries + if (unknownCount > 0) {
+        listOf(Triple("متفرقه", "متفرقه", unknownCount))
+    } else emptyList()
 
     Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
         Text("کشورها و سرورها", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text("کشورها پس از بررسی IP سرور نمایش داده می‌شوند؛ اطلاعات جغرافیایی تقریبی است.", color = Muted, fontSize = 12.sp)
+        Text("کشورهای شناسایی‌شده و سرورهای بدون موقعیت مشخص.", color = Muted, fontSize = 12.sp)
         Spacer(Modifier.height(16.dp))
         if (countries.isEmpty()) {
             Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
                 Text(
-                    "هنوز کشور هیچ سروری مشخص نشده است. برای تشخیص، بررسی سرورها را اجرا کنید.",
+                    "هنوز سروری دریافت نشده است. ابتدا کانفیگ‌ها را دریافت و بررسی کنید.",
                     color = Muted, modifier = Modifier.padding(18.dp)
                 )
             }
@@ -669,7 +681,10 @@ private fun CountriesScreen(padding: PaddingValues, configs: List<CollectedConfi
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column {
                             Text(name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                            Text(code, color = Muted, fontSize = 11.sp)
+                            Text(
+                                if (code == "متفرقه") "کشور نامشخص" else code,
+                                color = Muted, fontSize = 11.sp
+                            )
                         }
                         Spacer(Modifier.weight(1f))
                         Text("$count سرور", color = Muted, fontSize = 12.sp)
