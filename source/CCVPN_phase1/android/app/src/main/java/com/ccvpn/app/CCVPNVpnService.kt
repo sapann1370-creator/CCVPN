@@ -116,6 +116,11 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_SMART_CONNECT) {
+            // Ignore duplicate launches while a connection attempt is already running.
+            if (benchmarkJob?.isActive == true) {
+                Log.i(TAG, "Ignoring duplicate smart-connect request")
+                return START_NOT_STICKY
+            }
             val queuePath = intent.getStringExtra(EXTRA_CONFIGS_FILE)
             if (queuePath.isNullOrBlank() || !java.io.File(queuePath).isFile ||
                 java.io.File(queuePath).length() > 8L * 1024 * 1024
@@ -273,10 +278,10 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 updateNotification(progress)
                 publishConnectionStatus(progress)
                 val result = try {
-                    withTimeoutOrNull(12_000L) {
+                    withTimeoutOrNull(8_000L) {
                         serverOrFail().startOrReloadService(config, emptyOverrideOptions())
                         TunnelHealthCheck.checkConnectivity()
-                    }.also { if (it == null) lastFailure = "مهلت ۱۲ ثانیه‌ای راه‌اندازی یا بررسی اینترنت تمام شد" }
+                    }.also { if (it == null) lastFailure = "مهلت ۸ ثانیه‌ای راه‌اندازی یا بررسی اینترنت تمام شد" }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
