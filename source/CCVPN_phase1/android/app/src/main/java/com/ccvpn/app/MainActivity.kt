@@ -145,7 +145,14 @@ fun CcVpnApp() {
                 val candidates = merged.asSequence()
                     .filter { SingBoxConfigBuilder.supports(it) }
                     .sortedWith(
-                        compareByDescending<CollectedConfig> { it.vpnWorking == true }
+                        compareBy<CollectedConfig> {
+                            when {
+                                it.vpnWorking == true -> 0
+                                it.vpnWorking == null -> 1
+                                else -> 2
+                            }
+                        }
+                            .thenBy { it.vpnTestedAt ?: 0L }
                             .thenBy { it.tcpLatencyMs ?: Long.MAX_VALUE }
                     )
                     .take(12)
