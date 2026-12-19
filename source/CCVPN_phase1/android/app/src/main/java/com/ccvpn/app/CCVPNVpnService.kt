@@ -271,9 +271,16 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 val progress = "در حال آزمایش سرور $tested از ${entries.length()} · $remark"
                 updateNotification(progress)
                 publishConnectionStatus(progress)
-                val result = withTimeoutOrNull(22_000L) {
-                    serverOrFail().startOrReloadService(config, emptyOverrideOptions())
-                    TunnelHealthCheck.checkConnectivity()
+                val result = try {
+                    withTimeoutOrNull(22_000L) {
+                        serverOrFail().startOrReloadService(config, emptyOverrideOptions())
+                        TunnelHealthCheck.checkConnectivity()
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w(TAG, "Smart-connect candidate failed for $remark (${error.javaClass.simpleName})")
+                    null
                 }
                 if (result != null) {
                     savedConfigs = savedConfigs.map { item ->
