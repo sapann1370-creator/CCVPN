@@ -703,8 +703,8 @@ private fun TopScreen(padding: PaddingValues, configs: List<CollectedConfig>, ca
     val countryGroups = ranked.groupBy {
         it.countryName?.takeIf { name -> name.isNotBlank() }
             ?: it.countryCode?.takeIf { code -> code.isNotBlank() }
-            ?: "کشور نامشخص"
-    }.toSortedMap()
+            ?: "متفرقه"
+    }.toSortedMap(compareBy<String> { it == "متفرقه" }.thenBy { it })
 
     LazyColumn(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
         item {
