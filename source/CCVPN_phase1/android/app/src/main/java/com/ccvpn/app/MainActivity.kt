@@ -120,44 +120,59 @@ fun CcVpnApp() {
             connected = false
             message = "در حال جست‌وجوی کانفیگ‌های عمومی..."
             try {
-                val report = withContext(Dispatchers.IO) { ConfigCollector.collect() }
+                // Prefer a recently verified local server before doing any network collection.
+                // This makes repeat connections start immediately instead of waiting for feeds.
                 val previous = withContext(Dispatchers.IO) { ConfigStorage.load(context) }
-                val oldByKey = previous.associateBy { it.stableKey }
-                val merged = (report.configs + previous).distinctBy { it.stableKey }.map { fresh ->
-                    val old = oldByKey[fresh.stableKey] ?: return@map fresh
-                    fresh.copy(
-                        ipAddress = old.ipAddress,
-                        countryCode = old.countryCode ?: fresh.countryCode,
-                        countryName = old.countryName ?: fresh.countryName,
-                        tcpLatencyMs = old.tcpLatencyMs,
-                        tcpReachable = old.tcpReachable,
-                        lastTestAt = old.lastTestAt,
-                        vpnLatencyMs = old.vpnLatencyMs,
-                        vpnDownloadMbps = old.vpnDownloadMbps,
-                        vpnWorking = old.vpnWorking,
-                        vpnTestedAt = old.vpnTestedAt
-                    )
-                }
-                configCount = merged.size
-                if (merged.isEmpty()) error("هیچ کانفیگی از منابع عمومی دریافت نشد. کمی بعد دوباره تلاش کنید.")
-                message = "تعداد ${merged.size} کانفیگ پیدا شد؛ در حال آماده‌سازی بهترین گزینه‌ها..."
-                withContext(Dispatchers.IO) { ConfigStorage.save(context, merged) }
-
-                val queue = JSONArray()
-                val candidates = merged.asSequence()
+                val now = System.currentTimeMillis()
+                val cachedCandidates = previous.asSequence()
                     .filter { SingBoxConfigBuilder.supports(it) }
                     .sortedWith(
                         compareBy<CollectedConfig> {
                             when {
-                                it.vpnWorking == true -> 0
-                                it.vpnWorking == null -> 1
-                                else -> 2
+                                it.vpnWorking == true && now - (it.vpnTestedAt ?: 0L) < 24L * 60L * 60L * 1000L -> 0
+                                it.tcpReachable == true -> 1
+                                it.vpnWorking == true -> 2
+                                it.vpnWorking == null -> 3
+                                else -> 4
                             }
                         }
-                            .thenBy { it.vpnTestedAt ?: 0L }
+                            .thenBy { if (it.vpnWorking == true) it.vpnLatencyMs ?: Long.MAX_VALUE else Long.MAX_VALUE }
                             .thenBy { it.tcpLatencyMs ?: Long.MAX_VALUE }
                     )
                     .take(3)
+                    .toList()
+
+                val merged = if (cachedCandidates.isNotEmpty()) {
+                    message = "سرورهای سالم قبلی پیدا شدند؛ اتصال سریع در حال شروع است..."
+                    previous
+                } else {
+                    message = "سرور ذخیره‌شده سالمی نیست؛ در حال جست‌وجوی منابع عمومی..."
+                    val report = withContext(Dispatchers.IO) { ConfigCollector.collect() }
+                    (report.configs + previous).distinctBy { it.stableKey }
+                }
+                configCount = merged.size
+                if (merged.isEmpty()) error("هیچ کانفیگی از منابع عمومی دریافت نشد. کمی بعد دوباره تلاش کنید.")
+                withContext(Dispatchers.IO) { ConfigStorage.save(context, merged) }
+
+                val candidates = if (cachedCandidates.isNotEmpty()) cachedCandidates else
+                    merged.asSequence()
+                        .filter { SingBoxConfigBuilder.supports(it) }
+                        .sortedWith(
+                            compareBy<CollectedConfig> {
+                                when {
+                                    it.vpnWorking == true -> 0
+                                    it.tcpReachable == true -> 1
+                                    it.vpnWorking == null -> 2
+                                    else -> 3
+                                }
+                            }
+                                .thenByDescending { it.vpnTestedAt ?: 0L }
+                                .thenBy { it.tcpLatencyMs ?: Long.MAX_VALUE }
+                        )
+                        .take(3)
+                        .toList()
+
+                val queue = JSONArray()
                 candidates.forEach { item ->
                     runCatching {
                         queue.put(
@@ -174,7 +189,7 @@ fun CcVpnApp() {
                 val permissionIntent = VpnService.prepare(context)
                 if (permissionIntent == null) {
                     startSmartConnectService(context, file.absolutePath)
-                    message = "از بین ${queue.length()} سرور در حال پیدا کردن اولین اتصال سالم..."
+                    message = "در حال اتصال با بهترین سرورهای ذخیره‌شده..."
                 } else {
                     pendingQueue = file.absolutePath
                     permissionLauncher.launch(permissionIntent)
