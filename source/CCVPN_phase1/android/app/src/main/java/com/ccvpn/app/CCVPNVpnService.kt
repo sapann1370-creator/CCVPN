@@ -134,13 +134,21 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             try {
                 ensureCommandServer()
                 serverOrFail().startOrReloadService(config, emptyOverrideOptions())
-                val tunnelTest = TunnelHealthCheck.run()
-                publishConnectionStatus("تونل تأیید شد · ${tunnelTest.downloadMbps.toInt()} Mbps · ${tunnelTest.exitIp}")
+                try {
+                    val tunnelTest = withTimeout(40_000L) { TunnelHealthCheck.run() }
+                    publishConnectionStatus("تونل تأیید شد · ${tunnelTest.downloadMbps.toInt()} Mbps · ${tunnelTest.exitIp}")
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (healthError: Exception) {
+                    // A blocked speed-test endpoint must not tear down an otherwise started VPN.
+                    Log.w(TAG, "VPN started but health verification failed (${healthError.javaClass.simpleName})")
+                    publishConnectionStatus("تونل راه‌اندازی شد؛ آزمون اینترنت تأیید نشد (" + healthError.javaClass.simpleName + ")")
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 Log.e(TAG, "VPN start failed (${error.javaClass.simpleName})")
-                publishConnectionStatus("اتصال ناموفق (" + error.javaClass.simpleName + ")")
+                publishConnectionStatus("راه‌اندازی تونل ناموفق (" + error.javaClass.simpleName + ")")
                 stopTunnel()
             }
         }
