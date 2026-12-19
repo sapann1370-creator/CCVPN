@@ -69,26 +69,7 @@ private fun emptyOverrideOptions(): OverrideOptions = OverrideOptions().apply {
     excludePackage = stringIterator(emptyList())
 }
 
-private fun stringIterator(values: List<String>): StringIterator = object : StringIterator {
-    private var index = 0
-    override fun hasNext(): Boolean = index < values.size
-    override fun len(): Int = values.size
-    override fun next(): String = values[index++]
-}
 
-private inline fun forEachString(iterator: StringIterator, action: (String) -> Unit) {
-    while (iterator.hasNext()) action(iterator.next())
-}
-
-private inline fun forEachRoute(iterator: RoutePrefixIterator, action: (RoutePrefix) -> Unit) {
-    while (iterator.hasNext()) action(iterator.next())
-}
-
-private fun emptyOverrideOptions(): OverrideOptions = OverrideOptions().apply {
-    autoRedirect = false
-    includePackage = stringIterator(emptyList())
-    excludePackage = stringIterator(emptyList())
-}
 
 /**
  * Minimal Android VpnService adapter for sing-box.
@@ -439,7 +420,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         return descriptor.fd
     }
 
-        override fun findConnectionOwner(
+    override fun findConnectionOwner(
         ipProtocol: Int,
         sourceAddress: String,
         sourcePort: Int,
@@ -465,7 +446,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         }
     }
 
-        override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener?) {
+    override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener?) {
         closeDefaultInterfaceMonitor(defaultInterfaceListener)
         defaultInterfaceListener = listener
         val connectivity = getSystemService(ConnectivityManager::class.java)
@@ -523,7 +504,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         }
     }
 
-        override fun getInterfaces(): NetworkInterfaceIterator {
+    override fun getInterfaces(): NetworkInterfaceIterator {
         val connectivity = getSystemService(ConnectivityManager::class.java)
         val interfaces = mutableListOf<LibboxNetworkInterface>()
         for (network in connectivity.allNetworks) {
@@ -570,7 +551,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         }
     }
 
-        override fun underNetworkExtension() = false
+    override fun underNetworkExtension() = false
 
     override fun underAppStore() = false
 
