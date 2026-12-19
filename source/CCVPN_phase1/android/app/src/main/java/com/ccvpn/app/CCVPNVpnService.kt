@@ -14,31 +14,28 @@ import android.os.IBinder
 import android.os.Process
 import android.system.OsConstants
 import android.util.Log
-import io.nekohasekai.libbox.AutoRedirectHandlerRef
-import io.nekohasekai.libbox.AutoRedirectSession
 import io.nekohasekai.libbox.BridgeOptions
 import io.nekohasekai.libbox.BridgeSession
 import io.nekohasekai.libbox.CommandServer
 import io.nekohasekai.libbox.CommandServerHandler
 import io.nekohasekai.libbox.ConnectionOwner
-import io.nekohasekai.libbox.DNSModeDisabled
-import io.nekohasekai.libbox.InterfaceUpdateListenerRef
-import io.nekohasekai.libbox.InterfaceTypeCellular
-import io.nekohasekai.libbox.InterfaceTypeEthernet
-import io.nekohasekai.libbox.InterfaceTypeOther
-import io.nekohasekai.libbox.InterfaceTypeWIFI
-import io.nekohasekai.libbox.NetworkInterface as LibboxNetworkInterface
+import io.nekohasekai.libbox.InterfaceUpdateListener
+import io.nekohasekai.libbox.Libbox
 import io.nekohasekai.libbox.LocalDNSTransport
-import io.nekohasekai.libbox.NeighborUpdateListenerRef
+import io.nekohasekai.libbox.NeighborUpdateListener
+import io.nekohasekai.libbox.NetworkInterface as LibboxNetworkInterface
+import io.nekohasekai.libbox.NetworkInterfaceIterator
 import io.nekohasekai.libbox.Notification as BoxNotification
 import io.nekohasekai.libbox.OverrideOptions
 import io.nekohasekai.libbox.PlatformInterface
 import io.nekohasekai.libbox.PlatformUser
+import io.nekohasekai.libbox.RoutePrefix
+import io.nekohasekai.libbox.RoutePrefixIterator
 import io.nekohasekai.libbox.ShellSession
+import io.nekohasekai.libbox.StringIterator
 import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
-import io.nekohasekai.libbox.newCommandServer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +47,27 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface as JavaNetworkInterface
+
+private fun stringIterator(values: List<String>): StringIterator = object : StringIterator {
+    private var index = 0
+    override fun hasNext(): Boolean = index < values.size
+    override fun len(): Int = values.size
+    override fun next(): String = values[index++]
+}
+
+private inline fun forEachString(iterator: StringIterator, action: (String) -> Unit) {
+    while (iterator.hasNext()) action(iterator.next())
+}
+
+private inline fun forEachRoute(iterator: RoutePrefixIterator, action: (RoutePrefix) -> Unit) {
+    while (iterator.hasNext()) action(iterator.next())
+}
+
+private fun emptyOverrideOptions(): OverrideOptions = OverrideOptions().apply {
+    autoRedirect = false
+    includePackage = stringIterator(emptyList())
+    excludePackage = stringIterator(emptyList())
+}
 
 private fun stringIterator(values: List<String>): StringIterator = object : StringIterator {
     private var index = 0
@@ -97,7 +115,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     @Volatile private var activeConfig: String? = null
     @Volatile private var tunnelDescriptor: android.os.ParcelFileDescriptor? = null
     private val tunnelDescriptorLock = Any()
-    @Volatile private var defaultInterfaceListener: InterfaceUpdateListenerRef? = null
+    @Volatile private var defaultInterfaceListener: InterfaceUpdateListener? = null
     @Volatile private var defaultNetworkCallback: ConnectivityManager.NetworkCallback? = null
 
     override fun onCreate() {
@@ -133,7 +151,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         serviceScope.launch {
             try {
                 ensureCommandServer()
-                serverOrFail().startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
+                serverOrFail().startOrReloadService(config, emptyOverrideOptions())
                 val tunnelTest = TunnelHealthCheck.run()
                 publishConnectionStatus("تونل تأیید شد · ${tunnelTest.downloadMbps.toInt()} Mbps · ${tunnelTest.exitIp}")
             } catch (cancelled: CancellationException) {
@@ -161,7 +179,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         closeTunnelDescriptor()
         commandServer?.let { server ->
             runCatching { server.closeService() }
-            runCatching { server.goClose() }
+            runCatching { server.close() }
         }
         commandServer = null
         super.onDestroy()
@@ -190,7 +208,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             error(CCVPNApplication.libboxInitError ?: "راه‌اندازی هسته sing-box ناموفق بود")
         }
         if (commandServer != null) return
-        val server = checkNotNull(newCommandServer(this, this)) {
+        val server = checkNotNull(Libbox.newCommandServer(this, this)) {
             "ساخت CommandServer ناموفق بود"
         }
         server.start()
@@ -219,7 +237,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 updateNotification("آزمون VPN ${index + 1}/${entries.length()} · $remark")
                 tested++
                 try {
-                    serverOrFail().startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
+                    serverOrFail().startOrReloadService(config, emptyOverrideOptions())
                     val result = TunnelHealthCheck.run(1024L * 1024L)
                     benchmarkConfigs = applyBenchmarkResult(benchmarkConfigs, id, result, true)
                     successful.add(Triple(config, id, result.downloadMbps))
@@ -237,7 +255,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             for (candidate in successful.sortedByDescending { it.third }) {
                 try {
                     activeConfig = candidate.first
-                    serverOrFail().startOrReloadService(candidate.first, OverrideOptions(false, emptyList(), emptyList()))
+                    serverOrFail().startOrReloadService(candidate.first, emptyOverrideOptions())
                     finalResult = TunnelHealthCheck.run(1024L * 1024L)
                     selected = candidate
                     break
@@ -293,7 +311,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         commandServer = null
         if (server != null) {
             runCatching { server.closeService() }
-            runCatching { server.goClose() }
+            runCatching { server.close() }
         }
     }
 
@@ -349,12 +367,12 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         val config = activeConfig ?: return
         serviceScope.launch {
             runCatching {
-                commandServer?.startOrReloadService(config, OverrideOptions(false, emptyList(), emptyList()))
+                commandServer?.startOrReloadService(config, emptyOverrideOptions())
             }.onFailure { Log.e(TAG, "VPN reload failed (" + it.javaClass.simpleName + ")") }
         }
     }
 
-    override fun getSystemProxyStatus() = SystemProxyStatus(false, false)
+    override fun getSystemProxyStatus() = SystemProxyStatus().apply { available = false; enabled = false }
 
     override fun setSystemProxyEnabled(enabled: Boolean) = Unit
 
@@ -379,55 +397,40 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         if (VpnService.prepare(this) != null) error("مجوز VPN صادر نشده است")
         val builder = Builder().setSession("CCVPN").setMtu(options.mtu)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) builder.setMetered(false)
-
-        options.inet4Address.forEach { builder.addAddress(it.address, it.prefix) }
-        options.inet6Address.forEach { builder.addAddress(it.address, it.prefix) }
-
+        forEachRoute(options.inet4Address) { builder.addAddress(it.address(), it.prefix()) }
+        forEachRoute(options.inet6Address) { builder.addAddress(it.address(), it.prefix()) }
         if (options.autoRoute) {
-            if (options.dnsMode != DNSModeDisabled) {
-                options.dnsServerAddress.forEach { builder.addDnsServer(it) }
+            if (options.dnsMode?.value != Libbox.DNSModeDisabled) {
+                forEachString(options.dnsServerAddress) { builder.addDnsServer(it) }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                if (options.inet4RouteAddress.isNotEmpty()) {
-                    options.inet4RouteAddress.forEach {
-                        builder.addRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
-                    }
-                } else if (options.inet4Address.isNotEmpty()) {
-                    builder.addRoute("0.0.0.0", 0)
+                val ipv4Routes = options.inet4RouteAddress
+                if (ipv4Routes.hasNext()) forEachRoute(ipv4Routes) {
+                    builder.addRoute(IpPrefix(InetAddress.getByName(it.address()), it.prefix()))
+                } else builder.addRoute("0.0.0.0", 0)
+                val ipv6Routes = options.inet6RouteAddress
+                if (ipv6Routes.hasNext()) forEachRoute(ipv6Routes) {
+                    builder.addRoute(IpPrefix(InetAddress.getByName(it.address()), it.prefix()))
+                } else builder.addRoute("::", 0)
+                forEachRoute(options.inet4RouteExcludeAddress) {
+                    builder.excludeRoute(IpPrefix(InetAddress.getByName(it.address()), it.prefix()))
                 }
-                if (options.inet6RouteAddress.isNotEmpty()) {
-                    options.inet6RouteAddress.forEach {
-                        builder.addRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
-                    }
-                } else if (options.inet6Address.isNotEmpty()) {
-                    builder.addRoute("::", 0)
-                }
-                options.inet4RouteExcludeAddress.forEach {
-                    builder.excludeRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
-                }
-                options.inet6RouteExcludeAddress.forEach {
-                    builder.excludeRoute(IpPrefix(InetAddress.getByName(it.address), it.prefix))
+                forEachRoute(options.inet6RouteExcludeAddress) {
+                    builder.excludeRoute(IpPrefix(InetAddress.getByName(it.address()), it.prefix()))
                 }
             } else {
-                options.inet4RouteRange.forEach { builder.addRoute(it.address, it.prefix) }
-                options.inet6RouteRange.forEach { builder.addRoute(it.address, it.prefix) }
+                forEachRoute(options.inet4RouteRange) { builder.addRoute(it.address(), it.prefix()) }
+                forEachRoute(options.inet6RouteRange) { builder.addRoute(it.address(), it.prefix()) }
             }
-            options.includePackage.forEach { packageName ->
-                try {
-                    builder.addAllowedApplication(packageName)
-                } catch (error: PackageManager.NameNotFoundException) {
-                    Log.w(TAG, "Allowed package not found: $packageName", error)
-                }
+            forEachString(options.includePackage) { packageName ->
+                try { builder.addAllowedApplication(packageName) }
+                catch (error: PackageManager.NameNotFoundException) { Log.w(TAG, "Allowed package not found: $packageName", error) }
             }
-            options.excludePackage.forEach { packageName ->
-                try {
-                    builder.addDisallowedApplication(packageName)
-                } catch (error: PackageManager.NameNotFoundException) {
-                    Log.w(TAG, "Excluded package not found: $packageName", error)
-                }
+            forEachString(options.excludePackage) { packageName ->
+                try { builder.addDisallowedApplication(packageName) }
+                catch (error: PackageManager.NameNotFoundException) { Log.w(TAG, "Excluded package not found: $packageName", error) }
             }
         }
-
         val descriptor = builder.establish() ?: error("ساخت رابط TUN ناموفق بود")
         val previousDescriptor = synchronized(tunnelDescriptorLock) {
             tunnelDescriptor.also { tunnelDescriptor = descriptor }
@@ -436,7 +439,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         return descriptor.fd
     }
 
-    override fun findConnectionOwner(
+        override fun findConnectionOwner(
         ipProtocol: Int,
         sourceAddress: String,
         sourcePort: Int,
@@ -446,23 +449,26 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         val uid = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 getSystemService(ConnectivityManager::class.java).getConnectionOwnerUid(
-                    ipProtocol,
-                    InetSocketAddress(sourceAddress, sourcePort),
+                    ipProtocol, InetSocketAddress(sourceAddress, sourcePort),
                     InetSocketAddress(destinationAddress, destinationPort)
                 )
             } else {
-                libboxFindConnectionOwner(ipProtocol, sourceAddress, sourcePort, destinationAddress, destinationPort).userId
+                Libbox.findConnectionOwner(ipProtocol, sourceAddress, sourcePort, destinationAddress, destinationPort).userId
             }
         }.getOrDefault(Process.INVALID_UID)
         val packages = if (uid != Process.INVALID_UID) packageManager.getPackagesForUid(uid)?.toList().orEmpty() else emptyList()
-        return ConnectionOwner(uid, packages.firstOrNull() ?: "", "", emptyList(), packages)
+        return ConnectionOwner().apply {
+            userId = uid
+            userName = packages.firstOrNull() ?: ""
+            processPath = ""
+            setAndroidPackageNames(stringIterator(packages))
+        }
     }
 
-    override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListenerRef?) {
+        override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener?) {
         closeDefaultInterfaceMonitor(defaultInterfaceListener)
         defaultInterfaceListener = listener
         val connectivity = getSystemService(ConnectivityManager::class.java)
-
         fun publish(network: android.net.Network?) {
             val activeListener = defaultInterfaceListener ?: return
             if (network == null) {
@@ -472,38 +478,28 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             val link = connectivity.getLinkProperties(network)
             val capabilities = connectivity.getNetworkCapabilities(network)
             val name = link?.interfaceName
-            val index = if (name.isNullOrBlank()) -1 else {
-                runCatching { JavaNetworkInterface.getByName(name)?.index ?: -1 }.getOrDefault(-1)
-            }
+            val index = if (name.isNullOrBlank()) -1 else runCatching {
+                JavaNetworkInterface.getByName(name)?.index ?: -1
+            }.getOrDefault(-1)
             if (name.isNullOrBlank() || index < 0) {
                 runCatching { activeListener.updateDefaultInterface("", -1, false, false) }
                 return
             }
             runCatching {
                 activeListener.updateDefaultInterface(
-                    name,
-                    index,
+                    name, index,
                     capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == false,
                     false
                 )
             }.onFailure { Log.w(TAG, "Default network update failed", it) }
         }
-
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: android.net.Network) = publish(network)
-            override fun onLost(network: android.net.Network) {
-                publish(connectivity.activeNetwork)
-            }
-            override fun onLinkPropertiesChanged(
-                network: android.net.Network,
-                linkProperties: android.net.LinkProperties
-            ) {
+            override fun onLost(network: android.net.Network) { publish(connectivity.activeNetwork) }
+            override fun onLinkPropertiesChanged(network: android.net.Network, linkProperties: android.net.LinkProperties) {
                 if (network == connectivity.activeNetwork) publish(network)
             }
-            override fun onCapabilitiesChanged(
-                network: android.net.Network,
-                networkCapabilities: NetworkCapabilities
-            ) {
+            override fun onCapabilitiesChanged(network: android.net.Network, networkCapabilities: NetworkCapabilities) {
                 if (network == connectivity.activeNetwork) publish(network)
             }
         }
@@ -513,29 +509,21 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             .onFailure {
                 defaultNetworkCallback = null
                 defaultInterfaceListener = null
-                listener?.close()
                 Log.e(TAG, "Could not monitor default network", it)
             }
     }
 
-    override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListenerRef?) {
-        val current = defaultInterfaceListener
-        if (listener != null && current !== listener) {
-            listener.close()
-            return
-        }
+    override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener?) {
+        if (listener != null && defaultInterfaceListener !== listener) return
         defaultInterfaceListener = null
         val callback = defaultNetworkCallback
         defaultNetworkCallback = null
-        if (callback != null) {
-            runCatching {
-                getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback)
-            }
+        if (callback != null) runCatching {
+            getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(callback)
         }
-        current?.close()
     }
 
-    override fun getInterfaces(): List<LibboxNetworkInterface> {
+        override fun getInterfaces(): NetworkInterfaceIterator {
         val connectivity = getSystemService(ConnectivityManager::class.java)
         val interfaces = mutableListOf<LibboxNetworkInterface>()
         for (network in connectivity.allNetworks) {
@@ -545,48 +533,44 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             val systemInterface = JavaNetworkInterface.getByName(name) ?: continue
             val addresses = systemInterface.interfaceAddresses.mapNotNull { item ->
                 val address = item.address.hostAddress ?: return@mapNotNull null
-                val normalized = if (item.address is Inet6Address) item.address.hostAddress.substringBefore('%') else address
+                val normalized = if (item.address is Inet6Address) address.substringBefore('%') else address
                 "$normalized/${item.networkPrefixLength}"
             }
             val type = when {
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> InterfaceTypeWIFI
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> InterfaceTypeCellular
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> InterfaceTypeEthernet
-                else -> InterfaceTypeOther
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> Libbox.InterfaceTypeWIFI
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> Libbox.InterfaceTypeCellular
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> Libbox.InterfaceTypeEthernet
+                else -> Libbox.InterfaceTypeOther
             }
             var flags = if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
                 OsConstants.IFF_UP or OsConstants.IFF_RUNNING
             } else 0
             if (systemInterface.isLoopback) flags = flags or OsConstants.IFF_LOOPBACK
             if (systemInterface.isPointToPoint) flags = flags or OsConstants.IFF_POINTOPOINT
-            if (runCatching { systemInterface.supportsMulticast() }.getOrDefault(false)) {
-                flags = flags or OsConstants.IFF_MULTICAST
-            }
-            val gateways = link.routes
-                .filter { it.destination.prefixLength == 0 }
-                .mapNotNull { it.gateway }
-                .filterNot { it.isAnyLocalAddress }
-                .mapNotNull { it.hostAddress }
-                .filter { it.isNotBlank() }
-            interfaces.add(
-                LibboxNetworkInterface(
-                    index = systemInterface.index,
-                    mtu = runCatching { systemInterface.mtu }.getOrDefault(0),
-                    name = name,
-                    addresses = addresses,
-                    flags = flags,
-                    type = type,
-                    dnsServer = link.dnsServers.mapNotNull { it.hostAddress },
-                    dnsSearchDomain = link.domains?.split(Regex("[,\\s]+"))?.filter { it.isNotBlank() }.orEmpty(),
-                    gateway = gateways,
-                    metered = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-                )
-            )
+            if (runCatching { systemInterface.supportsMulticast() }.getOrDefault(false)) flags = flags or OsConstants.IFF_MULTICAST
+            val gateways = link.routes.filter { it.destination.prefixLength == 0 }
+                .mapNotNull { it.gateway }.filterNot { it.isAnyLocalAddress }
+                .mapNotNull { it.hostAddress }.filter { it.isNotBlank() }
+            interfaces.add(LibboxNetworkInterface().apply {
+                index = systemInterface.index
+                mtu = runCatching { systemInterface.mtu }.getOrDefault(0)
+                this.name = name
+                this.addresses = stringIterator(addresses)
+                this.flags = flags
+                this.type = type
+                dnsServer = stringIterator(link.dnsServers.mapNotNull { it.hostAddress })
+                gateway = stringIterator(gateways)
+                metered = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            })
         }
-        return interfaces
+        return object : NetworkInterfaceIterator {
+            private var index = 0
+            override fun hasNext(): Boolean = index < interfaces.size
+            override fun next(): LibboxNetworkInterface = interfaces[index++]
+        }
     }
 
-    override fun underNetworkExtension() = false
+        override fun underNetworkExtension() = false
 
     override fun underAppStore() = false
 
@@ -602,11 +586,9 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
     override fun cancelNotification(identifier: String, typeID: Int) = Unit
 
-    override fun startNeighborMonitor(listener: NeighborUpdateListenerRef?) = Unit
+    override fun startNeighborMonitor(listener: NeighborUpdateListener?) = Unit
 
-    override fun closeNeighborMonitor(listener: NeighborUpdateListenerRef?) {
-        listener?.close()
-    }
+    override fun closeNeighborMonitor(listener: NeighborUpdateListener?) = Unit
 
     override fun registerMyInterface(name: String) = Unit
 
@@ -619,7 +601,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun openShellSession(
         user: PlatformUser,
         command: String,
-        environ: List<String>,
+        environ: StringIterator,
         term: String,
         rows: Int,
         cols: Int
@@ -647,9 +629,5 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         error("Bridge پشتیبانی نمی‌شود")
     }
 
-    override fun usePlatformAutoRedirect() = false
 
-    override fun createAutoRedirect(options: ByteArray, handler: AutoRedirectHandlerRef?): AutoRedirectSession {
-        error("Auto redirect پشتیبانی نمی‌شود")
-    }
 }
