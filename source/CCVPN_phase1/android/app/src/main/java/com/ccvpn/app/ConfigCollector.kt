@@ -184,7 +184,7 @@ object ConfigCollector {
         val line = raw.trim()
         val lower = line.lowercase(Locale.ROOT)
         val protocol = listOf(
-            "vless", "vmess", "trojan", "ss", "hysteria2", "hysteria",
+            "vless", "vmess", "trojan", "ss", "hysteria2",
             "tuic", "socks5", "socks"
         ).firstOrNull { lower.startsWith("$it://") } ?: return null
 
