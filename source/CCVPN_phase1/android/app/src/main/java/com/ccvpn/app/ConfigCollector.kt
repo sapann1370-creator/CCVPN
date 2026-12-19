@@ -15,6 +15,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.net.URLDecoder
+import java.security.MessageDigest
 import java.util.Locale
 
 data class CollectedConfig(
@@ -39,7 +40,14 @@ data class CollectedConfig(
     val authPassword: String? = null
 ) {
     val stableKey: String
-        get() = "${protocol}|${host.lowercase(Locale.ROOT)}|${port}|${id}"
+        get() {
+            // Keep transport, TLS, SNI, path and credential variants distinct.
+            // A fragment is only a display remark and must not create a duplicate.
+            val fingerprint = MessageDigest.getInstance("SHA-256")
+                .digest(uri.substringBefore('#').toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+            return "${protocol}|${host.lowercase(Locale.ROOT)}|${port}|${fingerprint}"
+        }
 }
 
 data class CollectionReport(val configs: List<CollectedConfig>, val successfulSources: Int, val failedSources: Int, val emptySources: Int)
@@ -103,7 +111,7 @@ object ConfigCollector {
                                 val normalized = candidate.trim().trimEnd(',', ';', ')', ']', '}')
                                     .replace("&amp;", "&")
                                 val item = parseConfig(normalized, source) ?: return@forEach
-                                val key = item.protocol + "|" + item.host.lowercase(Locale.ROOT) + "|" + item.port + "|" + item.id
+                                val key = item.stableKey
                                 if (!parsed.containsKey(key)) parsed[key] = item
                             }
                             SourceResult(parsed.values.toList(), false)
@@ -122,7 +130,7 @@ object ConfigCollector {
         results.forEach { result ->
             result.configs.forEach { item ->
                 if (unique.size >= MAX_CONFIGS_TOTAL) return@forEach
-                val key = item.protocol + "|" + item.host.lowercase(Locale.ROOT) + "|" + item.port + "|" + item.id
+                val key = item.stableKey
                 if (!unique.containsKey(key)) unique[key] = item
             }
         }
