@@ -138,7 +138,7 @@ fun CcVpnApp() {
                 }
                 configCount = merged.size
                 if (merged.isEmpty()) error("هیچ کانفیگی از منابع عمومی دریافت نشد. کمی بعد دوباره تلاش کنید.")
-                message = "تعداد \${merged.size} کانفیگ پیدا شد؛ در حال آماده‌سازی بهترین گزینه‌ها..."
+                message = "تعداد ${merged.size} کانفیگ پیدا شد؛ در حال آماده‌سازی بهترین گزینه‌ها..."
                 withContext(Dispatchers.IO) { ConfigStorage.save(context, merged) }
 
                 val queue = JSONArray()
@@ -165,7 +165,7 @@ fun CcVpnApp() {
                 val permissionIntent = VpnService.prepare(context)
                 if (permissionIntent == null) {
                     startSmartConnectService(context, file.absolutePath)
-                    message = "از بین \${queue.length()} سرور در حال پیدا کردن اولین اتصال سالم..."
+                    message = "از بین ${queue.length()} سرور در حال پیدا کردن اولین اتصال سالم..."
                 } else {
                     pendingQueue = file.absolutePath
                     permissionLauncher.launch(permissionIntent)
