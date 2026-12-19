@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - ".github/workflows/build-apk.yml"
+      - "source/CCVPN_phase1/android/**"
 
 jobs:
   build:
