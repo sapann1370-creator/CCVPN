@@ -44,6 +44,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -81,6 +82,8 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         const val ACTION_START = "com.ccvpn.app.action.START"
         const val ACTION_STOP = "com.ccvpn.app.action.STOP"
         const val ACTION_BENCHMARK = "com.ccvpn.app.action.BENCHMARK"
+        const val ACTION_SMART_CONNECT = "com.ccvpn.app.action.SMART_CONNECT"
+        const val ACTION_SMART_CONNECT_FINISHED = "com.ccvpn.app.action.SMART_CONNECT_FINISHED"
         const val ACTION_BENCHMARK_PROGRESS = "com.ccvpn.app.action.BENCHMARK_PROGRESS"
         const val ACTION_BENCHMARK_FINISHED = "com.ccvpn.app.action.BENCHMARK_FINISHED"
         const val ACTION_CONNECTION_STATUS = "com.ccvpn.app.action.CONNECTION_STATUS"
@@ -110,6 +113,32 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         if (intent?.action == ACTION_STOP) {
             benchmarkJob?.cancel()
             stopTunnel()
+            return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_SMART_CONNECT) {
+            val queuePath = intent.getStringExtra(EXTRA_CONFIGS_FILE)
+            if (queuePath.isNullOrBlank() || !java.io.File(queuePath).isFile ||
+                java.io.File(queuePath).length() > 8L * 1024 * 1024
+            ) {
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            startForeground(NOTIFICATION_ID, notification("در حال آماده‌سازی اتصال هوشمند"))
+            benchmarkJob?.cancel()
+            benchmarkJob = serviceScope.launch {
+                try {
+                    val raw = java.io.File(queuePath).readText(Charsets.UTF_8)
+                    runSmartConnect(raw)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    val message = "جست‌وجو و اتصال ناموفق بود (" + error.javaClass.simpleName + ")"
+                    publishConnectionStatus(message)
+                    sendBroadcast(Intent(ACTION_SMART_CONNECT_FINISHED).setPackage(packageName)
+                        .putExtra("message", message).putExtra("connected", false))
+                    stopTunnel()
+                }
+            }
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_BENCHMARK) {
@@ -220,6 +249,79 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
 
     private fun serverOrFail(): CommandServer =
         checkNotNull(commandServer) { "CommandServer آماده نیست" }
+
+    private suspend fun runSmartConnect(rawConfigs: String) {
+        var savedConfigs = ConfigStorage.load(this)
+        var connected = false
+        var tested = 0
+        try {
+            ensureCommandServer()
+            val entries = org.json.JSONArray(rawConfigs)
+            require(entries.length() in 1..12) { "صف اتصال هوشمند نامعتبر است" }
+            for (index in 0 until entries.length()) {
+                val entry = entries.getJSONObject(index)
+                val id = entry.getString("id")
+                val remark = entry.optString("remark", "سرور").take(36)
+                val config = entry.getString("config")
+                require(config.isNotBlank() && config.length <= 1024 * 1024) {
+                    "تنظیمات سرور نامعتبر است"
+                }
+                tested++
+                activeConfig = config
+                val progress = "در حال آزمایش سرور $tested از ${entries.length()} · $remark"
+                updateNotification(progress)
+                publishConnectionStatus(progress)
+                val result = withTimeoutOrNull(22_000L) {
+                    serverOrFail().startOrReloadService(config, emptyOverrideOptions())
+                    TunnelHealthCheck.checkConnectivity()
+                }
+                if (result != null) {
+                    savedConfigs = savedConfigs.map { item ->
+                        if (item.stableKey == id) item.copy(
+                            vpnLatencyMs = result.latencyMs,
+                            vpnDownloadMbps = null,
+                            vpnWorking = true,
+                            vpnTestedAt = System.currentTimeMillis()
+                        ) else item
+                    }
+                    ConfigStorage.save(this, savedConfigs)
+                    val message = "وصل شد · $remark · ${result.latencyMs} ms · IP خروجی ${result.exitIp}"
+                    publishConnectionStatus(message)
+                    sendBroadcast(Intent(ACTION_SMART_CONNECT_FINISHED).setPackage(packageName)
+                        .putExtra("message", message).putExtra("connected", true))
+                    connected = true
+                    break
+                } else {
+                    savedConfigs = savedConfigs.map { item ->
+                        if (item.stableKey == id) item.copy(
+                            vpnLatencyMs = null,
+                            vpnDownloadMbps = null,
+                            vpnWorking = false,
+                            vpnTestedAt = System.currentTimeMillis()
+                        ) else item
+                    }
+                }
+            }
+            ConfigStorage.save(this, savedConfigs)
+            if (!connected) {
+                val message = if (tested == 0) "هیچ سرور قابل‌آزمایشی پیدا نشد."
+                    else "اتصال برقرار نشد؛ ${tested} سرور بررسی شد. دوباره جست‌وجو کنید."
+                publishConnectionStatus(message)
+                sendBroadcast(Intent(ACTION_SMART_CONNECT_FINISHED).setPackage(packageName)
+                    .putExtra("message", message).putExtra("connected", false))
+                stopTunnel()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            val message = "اتصال هوشمند ناموفق بود (" + error.javaClass.simpleName + ": " +
+                (error.message ?: "بدون جزئیات").take(90) + ")"
+            publishConnectionStatus(message)
+            sendBroadcast(Intent(ACTION_SMART_CONNECT_FINISHED).setPackage(packageName)
+                .putExtra("message", message).putExtra("connected", false))
+            stopTunnel()
+        }
+    }
 
     private suspend fun runBenchmark(rawConfigs: String) {
         val successful = mutableListOf<Triple<String, String, Double>>()
