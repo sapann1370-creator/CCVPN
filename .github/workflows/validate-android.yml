@@ -1,0 +1,67 @@
+name: CCVPN Android validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "source/CCVPN_phase1/android/**"
+      - ".github/workflows/validate-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Configure Maven mirror
+        shell: bash
+        run: |
+          cat > /tmp/maven-mirror.init.gradle <<'EOF'
+          gradle.beforeSettings { settings ->
+              settings.pluginManagement.repositories.maven {
+                  name = "GoogleCloudMavenCentralMirror"
+                  url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+              }
+              settings.dependencyResolutionManagement.repositories.maven {
+                  name = "GoogleCloudMavenCentralMirror"
+                  url = uri("https://maven-central.storage-download.googleapis.com/maven2")
+              }
+          }
+          EOF
+
+      - name: Compile Kotlin and run unit tests (no APK packaging)
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --init-script /tmp/maven-mirror.init.gradle -p source/CCVPN_phase1/android :app:compileDebugKotlin :app:testDebugUnitTest
