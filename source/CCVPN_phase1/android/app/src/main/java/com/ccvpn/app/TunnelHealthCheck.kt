@@ -12,23 +12,54 @@ data class TunnelHealthResult(
     val downloadedBytes: Long
 )
 
+data class TunnelConnectivityResult(
+    val exitIp: String,
+    val latencyMs: Long
+)
+
 /**
- * These requests originate in the app process after the VPN is established.
- * Since their sockets are not protected(), Android routes them through the VPN TUN.
+ * Connectivity requests are issued by the app process after the TUN is established,
+ * so Android routes them through the VPN. Several independent IP endpoints are tried
+ * to avoid treating one blocked measurement provider as a dead VPN.
  */
 object TunnelHealthCheck {
-    suspend fun run(downloadBytes: Long = 1024L * 1024L): TunnelHealthResult = withContext(Dispatchers.IO) {
-        val traceStart = System.nanoTime()
-        val trace = request("https://www.cloudflare.com/cdn-cgi/trace", 7_000, 7_000)
-        val traceText = trace.first
-        val latency = (System.nanoTime() - traceStart) / 1_000_000L
-        val exitIp = traceText.lineSequence()
-            .firstOrNull { it.startsWith("ip=") }
-            ?.substringAfter("ip=")
-            ?.trim()
-            .orEmpty()
-        require(exitIp.isNotBlank()) { "پاسخ IP خروجی از مسیر VPN دریافت نشد" }
+    private val ipEndpoints = listOf(
+        "https://www.cloudflare.com/cdn-cgi/trace",
+        "https://api.ipify.org?format=text",
+        "https://ifconfig.me/ip"
+    )
 
+    suspend fun checkConnectivity(): TunnelConnectivityResult = withContext(Dispatchers.IO) {
+        val started = System.nanoTime()
+        var lastError: Exception? = null
+        for (endpoint in ipEndpoints) {
+            try {
+                val body = request(endpoint, 4500, 4500)
+                val ip = body.lineSequence()
+                    .firstOrNull { it.startsWith("ip=") }
+                    ?.substringAfter("ip=")
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: body.trim().lineSequence().firstOrNull().orEmpty()
+                require(ip.matches(Regex("[0-9a-fA-F:.]{3,64}"))) {
+                    "پاسخ IP خروجی معتبر نبود"
+                }
+                return@withContext TunnelConnectivityResult(
+                    ip,
+                    ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(1L)
+                )
+            } catch (error: Exception) {
+                lastError = error
+            }
+        }
+        throw IllegalStateException(
+            "هیچ سرویس بررسی IP از مسیر تونل پاسخ نداد",
+            lastError
+        )
+    }
+
+    suspend fun run(downloadBytes: Long = 1024L * 1024L): TunnelHealthResult = withContext(Dispatchers.IO) {
+        val connectivity = checkConnectivity()
         val expectedBytes = downloadBytes.coerceIn(256L * 1024L, 5L * 1024L * 1024L)
         val connection = URL("https://speed.cloudflare.com/__down?bytes=$expectedBytes")
             .openConnection() as HttpURLConnection
@@ -57,10 +88,10 @@ object TunnelHealthCheck {
         require(received >= expectedBytes) { "داده دریافتی آزمون سرعت ناقص بود: $received از $expectedBytes بایت" }
         val elapsedSeconds = ((System.nanoTime() - started) / 1_000_000_000.0).coerceAtLeast(0.001)
         val mbps = received * 8.0 / elapsedSeconds / 1_000_000.0
-        TunnelHealthResult(exitIp, latency, mbps, received)
+        TunnelHealthResult(connectivity.exitIp, connectivity.latencyMs, mbps, received)
     }
 
-    private fun request(url: String, connectTimeout: Int, readTimeout: Int): Pair<String, Int> {
+    private fun request(url: String, connectTimeout: Int, readTimeout: Int): String {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = connectTimeout
         connection.readTimeout = readTimeout
@@ -69,7 +100,7 @@ object TunnelHealthCheck {
         return try {
             val status = connection.responseCode
             require(status in 200..299) { "آزمون مسیر VPN با HTTP $status ناموفق بود" }
-            val text = connection.inputStream.bufferedReader().use { reader ->
+            connection.inputStream.bufferedReader().use { reader ->
                 val result = StringBuilder()
                 val buffer = CharArray(2048)
                 var total = 0
@@ -82,7 +113,6 @@ object TunnelHealthCheck {
                 }
                 result.toString()
             }
-            text to status
         } finally {
             connection.disconnect()
         }
