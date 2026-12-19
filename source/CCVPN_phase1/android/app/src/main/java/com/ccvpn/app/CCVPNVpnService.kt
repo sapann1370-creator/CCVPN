@@ -257,7 +257,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         try {
             ensureCommandServer()
             val entries = org.json.JSONArray(rawConfigs)
-            require(entries.length() in 1..12) { "صف اتصال هوشمند نامعتبر است" }
+            require(entries.length() in 1..3) { "صف اتصال هوشمند نامعتبر است" }
             for (index in 0 until entries.length()) {
                 val entry = entries.getJSONObject(index)
                 val id = entry.getString("id")
@@ -272,7 +272,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 updateNotification(progress)
                 publishConnectionStatus(progress)
                 val result = try {
-                    withTimeoutOrNull(22_000L) {
+                    withTimeoutOrNull(8_000L) {
                         serverOrFail().startOrReloadService(config, emptyOverrideOptions())
                         TunnelHealthCheck.checkConnectivity()
                     }
