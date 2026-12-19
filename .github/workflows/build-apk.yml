@@ -1,8 +1,12 @@
 name: CCVPN Android APK
 
 on:
-  # APK builds are manual-only. Source edits must never create test APKs.
+  # Build a deliverable APK when this workflow is deliberately updated; keep source-only edits from producing test APKs.
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-apk.yml"
 
 jobs:
   build:
