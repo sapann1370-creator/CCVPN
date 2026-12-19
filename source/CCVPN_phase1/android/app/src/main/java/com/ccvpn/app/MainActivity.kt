@@ -113,8 +113,10 @@ fun CcVpnApp() {
 
     fun searchAndConnect() {
         if (busy || !ready) return
+        // Lock synchronously before launching the coroutine. Otherwise two rapid
+        // taps can enqueue two searches before Compose recomposes the disabled button.
+        busy = true
         scope.launch {
-            busy = true
             connected = false
             message = "در حال جست‌وجوی کانفیگ‌های عمومی..."
             try {
