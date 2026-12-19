@@ -39,7 +39,6 @@ import io.nekohasekai.libbox.SystemProxyStatus
 import io.nekohasekai.libbox.TunOptions
 import io.nekohasekai.libbox.WIFIState
 import io.nekohasekai.libbox.newCommandServer
-import io.nekohasekai.libbox.findConnectionOwner as libboxFindConnectionOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +50,27 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.NetworkInterface as JavaNetworkInterface
+
+private fun stringIterator(values: List<String>): StringIterator = object : StringIterator {
+    private var index = 0
+    override fun hasNext(): Boolean = index < values.size
+    override fun len(): Int = values.size
+    override fun next(): String = values[index++]
+}
+
+private inline fun forEachString(iterator: StringIterator, action: (String) -> Unit) {
+    while (iterator.hasNext()) action(iterator.next())
+}
+
+private inline fun forEachRoute(iterator: RoutePrefixIterator, action: (RoutePrefix) -> Unit) {
+    while (iterator.hasNext()) action(iterator.next())
+}
+
+private fun emptyOverrideOptions(): OverrideOptions = OverrideOptions().apply {
+    autoRedirect = false
+    includePackage = stringIterator(emptyList())
+    excludePackage = stringIterator(emptyList())
+}
 
 /**
  * Minimal Android VpnService adapter for sing-box.
