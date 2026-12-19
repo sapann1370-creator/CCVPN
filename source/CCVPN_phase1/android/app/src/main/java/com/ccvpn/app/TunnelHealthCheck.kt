@@ -24,10 +24,10 @@ data class TunnelConnectivityResult(
  * to avoid treating one blocked measurement provider as a dead VPN.
  */
 object TunnelHealthCheck {
+    // Fast endpoints first: smart-connect should confirm a tunnel quickly.
     private val ipEndpoints = listOf(
-        "https://www.cloudflare.com/cdn-cgi/trace",
         "https://api.ipify.org?format=text",
-        "https://ifconfig.me/ip"
+        "https://www.cloudflare.com/cdn-cgi/trace"
     )
 
     suspend fun checkConnectivity(): TunnelConnectivityResult = withContext(Dispatchers.IO) {
@@ -35,7 +35,7 @@ object TunnelHealthCheck {
         var lastError: Exception? = null
         for (endpoint in ipEndpoints) {
             try {
-                val body = request(endpoint, 4500, 4500)
+                val body = request(endpoint, 2500, 2500)
                 val ip = body.lineSequence()
                     .firstOrNull { it.startsWith("ip=") }
                     ?.substringAfter("ip=")
