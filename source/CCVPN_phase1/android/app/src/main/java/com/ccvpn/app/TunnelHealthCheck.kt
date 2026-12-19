@@ -1,5 +1,6 @@
 package com.ccvpn.app
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
@@ -48,6 +49,8 @@ object TunnelHealthCheck {
                     ip,
                     ((System.nanoTime() - started) / 1_000_000L).coerceAtLeast(1L)
                 )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 lastError = error
             }
