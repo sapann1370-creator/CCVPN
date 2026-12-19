@@ -43,6 +43,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -218,10 +219,13 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 updateNotification("آزمون VPN ${index + 1}/${entries.length()} · $remark")
                 tested++
                 try {
-                    serverOrFail().startOrReloadService(config, emptyOverrideOptions())
-                    val result = TunnelHealthCheck.run(1024L * 1024L)
+                    val result = withTimeout(40_000L) {
+                        serverOrFail().startOrReloadService(config, emptyOverrideOptions())
+                        TunnelHealthCheck.run(1024L * 1024L)
+                    }
                     benchmarkConfigs = applyBenchmarkResult(benchmarkConfigs, id, result, true)
                     successful.add(Triple(config, id, result.downloadMbps))
+                    if (tested % 5 == 0) ConfigStorage.save(this, benchmarkConfigs)
                     sendBenchmarkUpdate("آزمون $tested از ${entries.length()} · $remark · ${"%.2f".format(java.util.Locale.US, result.downloadMbps)} Mbps")
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -236,8 +240,10 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             for (candidate in successful.sortedByDescending { it.third }) {
                 try {
                     activeConfig = candidate.first
-                    serverOrFail().startOrReloadService(candidate.first, emptyOverrideOptions())
-                    finalResult = TunnelHealthCheck.run(1024L * 1024L)
+                    finalResult = withTimeout(40_000L) {
+                        serverOrFail().startOrReloadService(candidate.first, emptyOverrideOptions())
+                        TunnelHealthCheck.run(1024L * 1024L)
+                    }
                     selected = candidate
                     break
                 } catch (cancelled: CancellationException) {
