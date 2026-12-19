@@ -48,8 +48,12 @@ private val Green = Color(0xFF34D399)
 private val udpCapableProtocols = setOf("HYSTERIA2", "TUIC", "WIREGUARD", "OPENVPN")
 
 private fun canAttemptVpn(config: CollectedConfig): Boolean =
-    SingBoxConfigBuilder.supports(config) &&
-        (config.tcpReachable == true || config.protocol.uppercase() in udpCapableProtocols)
+    SingBoxConfigBuilder.supports(config)
+
+private fun countryKey(config: CollectedConfig): String =
+    config.countryCode?.takeIf { it.isNotBlank() }
+        ?: config.countryName?.takeIf { it.isNotBlank() }
+        ?: "متفرقه"
 
 private const val VPN_RESULT_MAX_AGE_MS = 24L * 60L * 60L * 1000L
 
@@ -196,7 +200,7 @@ fun CcVpnApp() {
         if (result.resultCode == Activity.RESULT_OK && !benchmark.isNullOrBlank()) {
             val intent = Intent(context, CCVPNVpnService::class.java).apply {
                 action = CCVPNVpnService.ACTION_BENCHMARK
-                putExtra(CCVPNVpnService.EXTRA_CONFIGS, benchmark)
+                putExtra(CCVPNVpnService.EXTRA_CONFIGS_FILE, benchmark)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
             benchmarking = true
@@ -268,50 +272,50 @@ fun CcVpnApp() {
         }
         connectToServer(candidate, config)
     }
-    fun startBenchmark() {
-        val supported = configs.filter { canAttemptVpn(it) }
-        val tcpCandidates = supported.filter { it.tcpReachable == true }
-            .sortedBy { it.tcpLatencyMs ?: Long.MAX_VALUE }
-        val udpCandidates = supported.filter {
-            it.protocol.uppercase() in udpCapableProtocols && it.tcpReachable != true
-        }.sortedByDescending { it.lastTestAt ?: 0L }
-        val candidates = (tcpCandidates.take(70) + udpCandidates.take(100) + tcpCandidates.drop(70))
-            .distinctBy { it.stableKey }.take(100)
+    fun startBenchmark(country: String? = null) {
+        val candidates = configs.filter { canAttemptVpn(it) && (country == null || countryKey(it) == country) }
+            .distinctBy { it.stableKey }
+            .sortedWith(compareBy<CollectedConfig> { it.tcpLatencyMs ?: Long.MAX_VALUE }.thenBy { it.remark })
         if (candidates.isEmpty()) {
-            benchmarkMessage = "کانفیگ‌ها را دریافت یا وارد کنید و برای سرورهای TCP بررسی اولیه را اجرا کنید؛ پروتکل‌های UDP هم جداگانه آزموده می‌شوند."
+            benchmarkMessage = if (country == null) "هیچ کانفیگ پشتیبانی‌شده‌ای برای آزمون وجود ندارد."
+                else "در این کشور کانفیگ پشتیبانی‌شده‌ای برای آزمون پیدا نشد."
             return
         }
-        try {
-            val array = JSONArray()
-            var skipped = 0
-            candidates.forEach { item ->
-                try {
-                    array.put(JSONObject().put("id", item.stableKey).put("remark", item.remark)
-                        .put("config", SingBoxConfigBuilder.build(item)))
-                } catch (_: Exception) {
-                    skipped++
+        benchmarking = true
+        benchmarkMessage = "در حال آماده‌سازی آزمون ${candidates.size} سرور..."
+        scope.launch {
+            try {
+                val array = JSONArray()
+                var skipped = 0
+                candidates.forEach { item ->
+                    try {
+                        array.put(JSONObject().put("id", item.stableKey).put("remark", item.remark)
+                            .put("config", SingBoxConfigBuilder.build(item)))
+                    } catch (_: Exception) { skipped++ }
                 }
-            }
-            require(array.length() > 0) { "هیچ‌یک از کانفیگ‌ها برای ساخت تنظیمات sing-box معتبر نبود" }
-            val raw = array.toString()
-            require(raw.length <= 512 * 1024) { "حجم فهرست کانفیگ‌ها بیش از حد مجاز است" }
-            pendingBenchmark = raw
-            val permissionIntent = VpnService.prepare(context)
-            if (permissionIntent == null) {
-                val intent = Intent(context, CCVPNVpnService::class.java).apply {
-                    action = CCVPNVpnService.ACTION_BENCHMARK
-                    putExtra(CCVPNVpnService.EXTRA_CONFIGS, raw)
+                require(array.length() > 0) { "هیچ‌یک از کانفیگ‌ها برای ساخت تنظیمات sing-box معتبر نبود" }
+                val raw = array.toString()
+                require(raw.length <= 24 * 1024 * 1024) { "حجم صف آزمون بیش از ۲۴ مگابایت است" }
+                val queueFile = java.io.File(context.cacheDir, "ccvpn_benchmark_queue.json")
+                withContext(Dispatchers.IO) { queueFile.writeText(raw, Charsets.UTF_8) }
+                pendingBenchmark = queueFile.absolutePath
+                val permissionIntent = VpnService.prepare(context)
+                if (permissionIntent == null) {
+                    val intent = Intent(context, CCVPNVpnService::class.java).apply {
+                        action = CCVPNVpnService.ACTION_BENCHMARK
+                        putExtra(CCVPNVpnService.EXTRA_CONFIGS_FILE, queueFile.absolutePath)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
+                    benchmarkMessage = "آزمون واقعی ${array.length()} سرور شروع شد؛ $skipped کانفیگ نامعتبر کنار گذاشته شد."
+                    pendingBenchmark = null
+                } else {
+                    vpnPermissionLauncher.launch(permissionIntent)
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
-                benchmarking = true
-                benchmarkMessage = "آزمون " + array.length() + " سرور شروع شد؛ " + skipped + " کانفیگ نامعتبر کنار گذاشته شد."
+            } catch (error: Exception) {
                 pendingBenchmark = null
-            } else {
-                vpnPermissionLauncher.launch(permissionIntent)
+                benchmarking = false
+                benchmarkMessage = "آماده‌سازی آزمون ناموفق بود: " + (error.message ?: error.javaClass.simpleName)
             }
-        } catch (error: Exception) {
-            pendingBenchmark = null
-            benchmarkMessage = "آماده‌سازی آزمون ناموفق بود: " + (error.message ?: "کانفیگ نامعتبر")
         }
     }
     fun stopVpn() {
@@ -416,7 +420,7 @@ fun CcVpnApp() {
                         }
                     }
                 )
-                1 -> CountriesScreen(padding, configs)
+                1 -> CountriesScreen(padding, configs, benchmarking, onBenchmarkCountry = { key -> startBenchmark(key) }, onConnect = { selected -> connectToServer(selected) })
                 2 -> TopScreen(padding, configs, storageReady && !savingProfiles && !collecting && !auditing && !benchmarking) { selected -> connectToServer(selected) }
                 else -> SettingsScreen(padding, libboxReadyState, libboxInitErrorState)
             }
@@ -643,55 +647,94 @@ private fun MetricCard(title: String, value: String, modifier: Modifier = Modifi
 }
 
 @Composable
-private fun CountriesScreen(padding: PaddingValues, configs: List<CollectedConfig>) {
-    val knownCountries = configs.filter {
-        !it.countryCode.isNullOrBlank() || !it.countryName.isNullOrBlank()
-    }.groupBy {
-        it.countryCode?.takeIf(String::isNotBlank)
-            ?: it.countryName?.takeIf(String::isNotBlank)
-            ?: "متفرقه"
-    }.map { (key, items) ->
-        Triple(key, items.firstNotNullOfOrNull { it.countryName } ?: key, items.size)
-    }.sortedByDescending { it.third }
-
-    val unknownCount = configs.count {
-        it.countryCode.isNullOrBlank() && it.countryName.isNullOrBlank()
-    }
-    val countries = knownCountries + if (unknownCount > 0) {
-        listOf(Triple("متفرقه", "متفرقه", unknownCount))
-    } else emptyList()
-
-    Column(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
-        Text("کشورها و سرورها", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text("کشورهای شناسایی‌شده و سرورهای بدون موقعیت مشخص.", color = Muted, fontSize = 12.sp)
-        Spacer(Modifier.height(16.dp))
-        if (countries.isEmpty()) {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-                Text(
-                    "هنوز سروری دریافت نشده است. ابتدا کانفیگ‌ها را دریافت و بررسی کنید.",
-                    color = Muted, modifier = Modifier.padding(18.dp)
-                )
+private fun CountriesScreen(
+    padding: PaddingValues,
+    configs: List<CollectedConfig>,
+    benchmarking: Boolean,
+    onBenchmarkCountry: (String) -> Unit,
+    onConnect: (CollectedConfig) -> Unit
+) {
+    val grouped = configs.groupBy { countryKey(it) }
+        .toList()
+        .sortedWith(compareByDescending<Pair<String, List<CollectedConfig>>> { it.second.size }.thenBy { it.first })
+    var expandedCountry by remember { mutableStateOf<String?>(null) }
+    LazyColumn(Modifier.fillMaxSize().padding(padding).padding(20.dp)) {
+        item {
+            Text("کشورها و سرورها", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+            Text("برای دیدن سرورها روی کشور بزنید؛ آزمون هر کشور همه کانفیگ‌های پشتیبانی‌شده همان کشور را بررسی می‌کند.", color = Muted, fontSize = 12.sp)
+            Spacer(Modifier.height(14.dp))
+        }
+        if (grouped.isEmpty()) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Text("هنوز سروری دریافت نشده است. ابتدا کانفیگ‌های عمومی را دریافت کنید.", color = Muted, modifier = Modifier.padding(18.dp))
+                }
             }
-        } else {
-            countries.forEach { (code, name, count) ->
+        }
+        grouped.forEach { (key, countryServers) ->
+            item(key = "country_$key") {
                 Card(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),
-                    colors = CardDefaults.cardColors(containerColor = Panel)
+                    colors = CardDefaults.cardColors(containerColor = Panel),
+                    onClick = { expandedCountry = if (expandedCountry == key) null else key }
                 ) {
-                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column {
-                            Text(name, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                            Text(
-                                if (code == "متفرقه") "کشور نامشخص" else code,
-                                color = Muted, fontSize = 11.sp
-                            )
+                    Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (key == "متفرقه") "متفرقه" else countryServers.firstNotNullOfOrNull { it.countryName } ?: key,
+                                fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                            Text(if (key == "متفرقه") "کشور نامشخص" else key, color = Muted, fontSize = 11.sp)
                         }
-                        Spacer(Modifier.weight(1f))
-                        Text("$count سرور", color = Muted, fontSize = 12.sp)
+                        Text("${countryServers.size} سرور", color = Muted, fontSize = 12.sp)
+                        Spacer(Modifier.width(8.dp))
+                        Icon(if (expandedCountry == key) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null, tint = Color.White)
+                    }
+                }
+            }
+            if (expandedCountry == key) {
+                item(key = "test_$key") {
+                    Button(
+                        onClick = { onBenchmarkCountry(key) },
+                        enabled = !benchmarking,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp)
+                    ) {
+                        Icon(Icons.Default.Speed, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (benchmarking) "آزمون در حال اجراست..." else "تست تمام ${countryServers.size} سرور این کشور")
+                    }
+                    Text("پس از آزمون، سرورها بر اساس کمترین پینگ واقعی مرتب می‌شوند؛ سرورهای آزمون‌نشده پایین‌تر قرار می‌گیرند.",
+                        color = Muted, fontSize = 10.sp)
+                }
+                val ordered = countryServers.sortedWith(
+                    compareBy<CollectedConfig> { it.vpnLatencyMs ?: Long.MAX_VALUE }
+                        .thenBy { it.tcpLatencyMs ?: Long.MAX_VALUE }
+                )
+                items(ordered.size, key = { index -> "server_${key}_${ordered[index].stableKey}" }) { index ->
+                    val server = ordered[index]
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                        colors = CardDefaults.cardColors(containerColor = Panel)
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                            Text(server.remark.take(48), color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text("${server.protocol} · ${server.host}:${server.port}", color = Muted, fontSize = 10.sp)
+                            Text(
+                                when {
+                                    server.vpnWorking == true && server.vpnLatencyMs != null -> "پینگ تونل: ${server.vpnLatencyMs} ms · ${"%.2f".format(java.util.Locale.US, server.vpnDownloadMbps ?: 0.0)} Mbps"
+                                    server.tcpLatencyMs != null -> "پینگ اولیه TCP: ${server.tcpLatencyMs} ms · آزمون تونل نشده"
+                                    else -> "هنوز آزمون نشده"
+                                },
+                                color = if (server.vpnWorking == true) Green else Muted, fontSize = 10.sp
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedButton(onClick = { onConnect(server) }, modifier = Modifier.fillMaxWidth()) {
+                                Text("اتصال به این سرور")
+                            }
+                        }
                     }
                 }
             }
         }
+        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 
