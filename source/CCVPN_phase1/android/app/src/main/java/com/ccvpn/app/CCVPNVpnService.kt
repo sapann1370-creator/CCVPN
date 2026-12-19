@@ -86,6 +86,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         const val ACTION_CONNECTION_STATUS = "com.ccvpn.app.action.CONNECTION_STATUS"
         const val EXTRA_CONFIG = "config_json"
         const val EXTRA_CONFIGS = "configs_json"
+        const val EXTRA_CONFIGS_FILE = "configs_file_path"
         private const val CHANNEL_ID = "ccvpn_vpn"
         private const val NOTIFICATION_ID = 4101
         private const val TAG = "CCVPNVpnService"
@@ -112,14 +113,26 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_BENCHMARK) {
-            val configs = intent.getStringExtra(EXTRA_CONFIGS)
-            if (configs.isNullOrBlank() || configs.length > 512 * 1024) {
+            val queuePath = intent.getStringExtra(EXTRA_CONFIGS_FILE)
+            val inlineConfigs = intent.getStringExtra(EXTRA_CONFIGS)
+            if (queuePath.isNullOrBlank() && inlineConfigs.isNullOrBlank()) {
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            if (!queuePath.isNullOrBlank() && (!java.io.File(queuePath).isFile || java.io.File(queuePath).length() > 24L * 1024 * 1024)) {
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+            if (inlineConfigs != null && inlineConfigs.length > 512 * 1024) {
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
             startForeground(NOTIFICATION_ID, notification("آماده‌سازی آزمون سرعت سرورها"))
             benchmarkJob?.cancel()
-            benchmarkJob = serviceScope.launch { runBenchmark(configs) }
+            benchmarkJob = serviceScope.launch {
+                val configs = inlineConfigs ?: java.io.File(checkNotNull(queuePath)).readText(Charsets.UTF_8)
+                runBenchmark(configs)
+            }
             return START_NOT_STICKY
         }
         val config = intent?.getStringExtra(EXTRA_CONFIG)
@@ -216,7 +229,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         try {
             ensureCommandServer()
             val entries = org.json.JSONArray(rawConfigs)
-            require(entries.length() in 1..100) { "تعداد کانفیگ‌های آزمون باید بین ۱ تا ۱۰۰ باشد" }
+            require(entries.length() in 1..5000) { "تعداد کانفیگ‌های آزمون باید بین ۱ تا ۵۰۰۰ باشد" }
             for (index in 0 until entries.length()) {
                 val entry = entries.getJSONObject(index)
                 val id = entry.getString("id")
@@ -276,7 +289,7 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
         } catch (error: Throwable) {
             runCatching { ConfigStorage.save(this, benchmarkConfigs) }
             Log.e(TAG, "VPN benchmark failed (${error.javaClass.simpleName})")
-            val failure = "آزمون سرعت ناموفق (" + error.javaClass.simpleName + ")"
+            val failure = "آزمون سرعت ناموفق (" + error.javaClass.simpleName + ": " + (error.message ?: "بدون جزئیات").take(100) + ")"
             publishConnectionStatus(failure)
             sendBroadcast(Intent(ACTION_BENCHMARK_FINISHED).setPackage(packageName).putExtra("message", failure))
             if (!completed) stopTunnel()
