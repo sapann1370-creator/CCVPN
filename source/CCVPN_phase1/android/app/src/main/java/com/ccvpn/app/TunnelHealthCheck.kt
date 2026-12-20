@@ -35,7 +35,7 @@ object TunnelHealthCheck {
         var lastError: Exception? = null
         for (endpoint in ipEndpoints) {
             try {
-                val body = request(endpoint, 2500, 2500)
+                val body = request(endpoint, 1800, 1800)
                 val ip = body.lineSequence()
                     .firstOrNull { it.startsWith("ip=") }
                     ?.substringAfter("ip=")
