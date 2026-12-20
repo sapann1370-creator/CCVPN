@@ -6,6 +6,11 @@ on:
     paths:
       - "source/CCVPN_phase1/android/**"
       - ".github/workflows/validate-android.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "source/CCVPN_phase1/android/**"
+      - ".github/workflows/validate-android.yml"
   workflow_dispatch:
 
 permissions:
