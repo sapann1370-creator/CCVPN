@@ -278,10 +278,10 @@ class CCVPNVpnService : VpnService(), PlatformInterface, CommandServerHandler {
                 updateNotification(progress)
                 publishConnectionStatus(progress)
                 val result = try {
-                    withTimeoutOrNull(8_000L) {
+                    withTimeoutOrNull(10_000L) {
                         serverOrFail().startOrReloadService(config, emptyOverrideOptions())
                         TunnelHealthCheck.checkConnectivity()
-                    }.also { if (it == null) lastFailure = "مهلت ۸ ثانیه‌ای راه‌اندازی یا بررسی اینترنت تمام شد" }
+                    }.also { if (it == null) lastFailure = "مهلت ۱۰ ثانیه‌ای راه‌اندازی یا بررسی اینترنت تمام شد" }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
