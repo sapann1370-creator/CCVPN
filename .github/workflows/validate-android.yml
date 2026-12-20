@@ -2,7 +2,7 @@ name: CCVPN Android validation
 
 on:
   push:
-    branches: [main]
+    branches: [main, codex/click2ray-stability-phase1]
     paths:
       - "source/CCVPN_phase1/android/**"
       - ".github/workflows/validate-android.yml"
